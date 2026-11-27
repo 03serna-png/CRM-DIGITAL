@@ -719,8 +719,12 @@ const NAV = [
 ];
 let currentView = 'panel';
 function navBadges(){
-  const vencidos = clients.filter(c=>saldo(c)>0 && daysUntil(effectiveDue(c))<0).length;
-  const porVencer = clients.filter(c=>saldo(c)>0 && daysUntil(effectiveDue(c))>=0 && daysUntil(effectiveDue(c))<=3).length;
+  /* El badge del Panel cuenta lo mismo que muestra "Próximos a pagar":
+     todo lo pendiente (clientes, recargas, SIM, por pagar) por su fecha.
+     Los demás badges siguen como antes (Por Cobrar = solo clientes). */
+  const prox = pendientesLista();
+  const vencidos = prox.filter(p=>p.order<0).length;
+  const porVencer = prox.filter(p=>p.order>=0 && p.order<=3).length;
   const conSaldo = clients.filter(c=>saldo(c)>0).length;
   const pagarVenc = porPagar.filter(p=>!p.pagado && daysUntil(p.fecha)<0).length;
   const gestPend = gestiones.filter(g=>g.estado!=='Completado').length;
@@ -795,17 +799,36 @@ function cobradoEsteMes(){
   clients.forEach(c=>{ (c.pagos||[]).forEach(p=>{ if((p.fecha||'').slice(0,7)===ym) total += (Number(p.monto)||0) + (Number(p.recargo)||0); }); });
   return total;
 }
+/* Próximos a pagar: TODO lo pendiente, ordenado según se acerca su fecha
+   de pago (lo más vencido / más cercano primero, sin importar el tipo).
+   - Cliente: días hasta su fecha de pago efectiva (siguiente cuota o due).
+   - Recarga / SIM: su fecha límite real es fecha + 10 días (plazo de pago;
+     pasado ese plazo lleva recargo del 10%, igual que los clientes).
+   - Por pagar: su fecha de vencimiento.
+   Gestiones/trámites quedan fuera: no tienen fecha de pago propia, solo
+   fecha de solicitud; entran cuando "Cobrar" crea el cliente. */
 function pendientesLista(){
   const items = [];
+  const etiqueta = dd => dd<0 ? `Venció hace ${Math.abs(dd)}d` : dd===0 ? 'Vence hoy' : `Vence en ${dd}d`;
   clients.filter(c=>saldo(c)>0).forEach(c=>{
     const ed = effectiveDue(c), dd = daysUntil(ed);
     const cuotaInfo = c.msi ? ` · Pago ${(getCuotas(c).findIndex(q=>!q.pagada)+1)}/${c.msi}` : '';
-    items.push({kind:'cliente', id:c.id, name:c.name, meta:`${serviceIcon(c.service)} ${c.service}${cuotaInfo} · ${fmtMoney(saldo(c))}`,
-      order:dd, label: dd<0?`Venció hace ${Math.abs(dd)}d`:dd===0?'Vence hoy':`Vence en ${dd}d`, st:statusFor(c)});
+    items.push({kind:'cliente', id:c.id, name:c.name, meta:`${serviceIcon(c.service)} ${c.service}${cuotaInfo} · ${fmtMoney(saldo(c))} · ${etiqueta(dd)}`,
+      order:dd, label:etiqueta(dd), st:statusFor(c)});
   });
-  recargas.filter(r=>r.status==='pendiente').forEach(r=>items.push({kind:'recarga', id:r.id, name:r.name, meta:`📲 Recarga ${r.carrier} · ${fmtMoney(r.amount)}`, order:90, label:'Pendiente', st:{label:'Pendiente',cls:'warn'}}));
-  simSales.filter(s=>s.status==='pendiente').forEach(s=>items.push({kind:'sim', id:s.id, name:s.name, meta:`📶 ${s.type} ${s.company} · ${fmtMoney(s.amount)}`, order:91, label:'Pendiente', st:{label:'Pendiente',cls:'warn'}}));
-  porPagar.filter(p=>!p.pagado).forEach(p=>{ const dd=daysUntil(p.fecha); items.push({kind:'pagar', id:p.id, name:p.concepto, meta:`⏳ Por pagar · ${fmtMoney(p.monto)}`, order:dd+200, label: dd<0?`Venció hace ${Math.abs(dd)}d`:dd===0?'Vence hoy':`Vence en ${dd}d`, st:{label:dd<0?'Vencido':'Por pagar', cls:dd<0?'danger':'warn'}}); });
+  recargas.filter(r=>r.status==='pendiente').forEach(r=>{
+    const limite = fechaLimiteServicio(r.fecha), dd = daysUntil(limite), rec = recargoServicio(r.fecha, r.amount);
+    items.push({kind:'recarga', id:r.id, name:r.name,
+      meta:`📲 Recarga ${r.carrier} · ${fmtMoney(r.amount)}${rec?` + recargo ${fmtMoney(rec)}`:''} · Límite ${fmtFecha(limite)}`,
+      order:dd, label:etiqueta(dd), st: dd<0 ? {label:'Vencido', cls:'danger'} : dd<=3 ? {label:'Por vencer', cls:'warn'} : {label:'Pendiente', cls:'ok'}});
+  });
+  simSales.filter(s=>s.status==='pendiente').forEach(s=>{
+    const limite = fechaLimiteServicio(s.fecha), dd = daysUntil(limite), rec = recargoServicio(s.fecha, s.amount);
+    items.push({kind:'sim', id:s.id, name:s.name,
+      meta:`📶 ${s.type} ${s.company} · ${fmtMoney(s.amount)}${rec?` + recargo ${fmtMoney(rec)}`:''} · Límite ${fmtFecha(limite)}`,
+      order:dd, label:etiqueta(dd), st: dd<0 ? {label:'Vencido', cls:'danger'} : dd<=3 ? {label:'Por vencer', cls:'warn'} : {label:'Pendiente', cls:'ok'}});
+  });
+  porPagar.filter(p=>!p.pagado).forEach(p=>{ const dd=daysUntil(p.fecha); items.push({kind:'pagar', id:p.id, name:p.concepto, meta:`⏳ Por pagar · ${fmtMoney(p.monto)} · ${etiqueta(dd)}`, order:dd, label:etiqueta(dd), st:{label:dd<0?'Vencido':'Por pagar', cls:dd<0?'danger':'warn'}}); });
   return items.sort((a,b)=>a.order-b.order);
 }
 function renderPanel(){
@@ -827,16 +850,18 @@ function renderPanel(){
   const maxDia = Math.max(1, ...dias.map(d=>porDia[d]||0));
   const hoy = hoyISO();
   $('cobrosBars').innerHTML = dias.map(d=>`<div class="bar${d===hoy?' today':''}" style="height:${Math.max(4, Math.round(((porDia[d]||0)/maxDia)*100))}%" title="${fmtFecha(d)}: ${fmtMoney(porDia[d]||0)}"></div>`).join('');
-  /* Próximos a pagar: clientes con saldo, el más vencido primero */
-  const prox = clients.filter(c=>saldo(c)>0).map(c=>{
-    const dd = daysUntil(effectiveDue(c));
-    const cuotaInfo = c.msi ? ` · Pago ${(getCuotas(c).findIndex(q=>!q.pagada)+1)}/${c.msi}` : '';
-    const cuando = dd<0 ? `Venció hace ${Math.abs(dd)}d` : dd===0 ? 'Vence hoy' : `Vence en ${dd}d`;
-    return { c, dd, meta:`${c.service||''}${cuotaInfo} · ${cuando}`, st:statusFor(c) };
-  }).sort((a,b)=>a.dd-b.dd);
+  /* Próximos a pagar: todo lo pendiente (clientes, recargas, SIM, por
+     pagar), ordenado según se acerca su fecha de pago. Cada renglón abre
+     el flujo que le toca: cliente -> su ficha; recarga/SIM -> su
+     recordatorio de WhatsApp con ticket metálico; por pagar -> su vista. */
+  const prox = pendientesLista();
+  const accionPorTipo = {cliente:['openClientModal','Entrar al cliente'], recarga:['recordarRecarga','Recordar por WhatsApp'], sim:['recordarSim','Recordar por WhatsApp'], pagar:['showView','Ver en Por Pagar']};
+  const iconoPorTipo = {recarga:'📲', sim:'📶', pagar:'⏳'};
   $('proximosList').innerHTML = prox.length ? prox.map(p=>{
-    const ini = (p.c.name||'?').trim().split(/\s+/).slice(0,2).map(w=>w.charAt(0).toUpperCase()).join('');
-    return `<div class="pending-item" role="button" tabindex="0" title="Entrar al cliente" data-act="openClientModal" data-a1="${p.c.id}" data-enter="1"><div class="avatar">${esc(ini)}</div><div class="grow"><div class="pending-name">${esc(p.c.name)}</div><div class="pending-meta">${esc(p.meta)}</div></div>
+    const ini = p.kind==='cliente' ? (p.name||'?').trim().split(/\s+/).slice(0,2).map(w=>w.charAt(0).toUpperCase()).join('') : (iconoPorTipo[p.kind]||'•');
+    const accion = accionPorTipo[p.kind] || ['openClientModal','Entrar al cliente'];
+    const destino = p.kind==='pagar' ? 'pagar' : p.id;
+    return `<div class="pending-item" role="button" tabindex="0" title="${accion[1]}" data-act="${accion[0]}" data-a1="${destino}" data-enter="1"><div class="avatar">${esc(ini)}</div><div class="grow"><div class="pending-name">${esc(p.name)}</div><div class="pending-meta">${esc(p.meta)}</div></div>
     <span class="pill ${p.st.cls}">${p.st.label}</span></div>`;
   }).join('') : '<div class="empty"><div class="empty-ic">🎉</div>No hay pendientes. Todo cobrado.</div>';
 }
