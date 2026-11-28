@@ -538,7 +538,7 @@
       <div id="colaCliente"></div>
       <div class="small muted" id="colaDetalle"></div>
     </div>
-    <button class="btn-wa" data-act="enviarRecordatorioActual">📲 Enviar WhatsApp</button>
+    <button class="btn-wa" data-act="enviarRecordatorioActual">📤 Compartir ticket</button>
     <button class="btn-ghost" data-act="saltarRecordatorio">Saltar</button>
     <button class="btn-ghost" data-act="cerrarCola">Cerrar</button>
   </div>
@@ -1977,70 +1977,52 @@ function buildWaNumber(raw){
   if(d.length===13 && d.startsWith('521')) return d;
   return d; // ya viene completo o en otro formato, se usa tal cual
 }
-/* Abrir WhatsApp directo con el enlace normal https://wa.me/… (WhatsApp Web en
-   la PC, la app en el celular). NO se usa el protocolo whatsapp://: en la PC el
-   navegador pide permiso para abrir la app CADA vez (no guarda el «permitir
-   siempre» viniendo de muse.ai) y además deja una pestaña about:blank vacía. */
-function abrirWhatsApp(opts){
-  if(!opts.waNumber) return null;
-  const texto = encodeURIComponent(opts.text||'');
-  return window.open(`https://wa.me/${opts.waNumber}?text=${texto}`, '_blank');
-}
-/* Enviar el ticket con su imagen a WhatsApp, como el original de GitHub:
-   1) diálogo de compartir del sistema con la imagen (ahí eliges WhatsApp);
-   2) si el contenedor de la app bloquea ese diálogo (en la PC, dentro de Muse,
-      canShare responde que no o share() es rechazado por la política del marco),
-      se abre una pestaña de envío FUERA del contenedor, donde compartir sí está
-      permitido, con el ticket y su botón de enviar;
-   3) último respaldo: se descarga el ticket y se abre WhatsApp con el texto.
-   El archivo se arma de forma síncrona (toDataURL) para no perder el gesto del
-   usuario: sin gesto, el navegador bloquea tanto compartir como la pestaña. */
-/* Enviar el ticket por WhatsApp. Se llama SIEMPRE desde un clic del
-   usuario (botón "Enviar por WhatsApp" del modal): sin gesto directo el
-   navegador en-app bloquea compartir y las ventanas, y el aviso anterior
-   mentía diciendo que se había abierto algo cuando no se abrió nada.
-   1) diálogo de compartir del sistema con la imagen (ahí eliges WhatsApp);
-   2) si no hay compartir disponible o falla, se abre wa.me con el texto
-      desde ese mismo clic; el ticket se descarga para adjuntarlo.
-   Nunca se afirma que WhatsApp se abrió sin comprobar window.open. */
+/* Compartir el ticket con su IMAGEN por el menú de compartir del sistema
+   ("Compartir con…": WhatsApp, Messenger, etc.). Se llama SIEMPRE desde un
+   clic del usuario (botón "Compartir ticket" del modal): sin gesto directo
+   el navegador en-app bloquea compartir y las ventanas.
+   El archivo se arma con canvas.toBlob (asíncrono, sin el atob pesado de
+   toDataURL) y se comprueba navigator.canShare({files}) antes de llamar.
+   Si el navegador NO puede compartir archivos (típico dentro de otras
+   apps como Facebook/Muse), NO se cae a wa.me con solo texto: se descarga
+   el ticket y se avisa con la verdad. Nada de texto sin imagen.
+   Nunca se afirma que algo se abrió sin comprobarlo. */
 function compartirTicket(canvas, texto, phone){
-  const waNumber = buildWaNumber(phone);
-  let dataUrl = '', file = null;
-  try{
-    dataUrl = canvas.__dataUrl || (canvas.__dataUrl = canvas.toDataURL('image/png'));
-    const bin = atob(dataUrl.slice(dataUrl.indexOf(',')+1));
-    const arr = new Uint8Array(bin.length);
-    for(let i=0;i<bin.length;i++) arr[i] = bin.charCodeAt(i);
-    file = new File([arr], 'ticket-pago.png', {type:'image/png'});
-  }catch(e){ file = null; dataUrl = ''; }
-  if(file && navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
-    let pr = null;
-    try{ pr = navigator.share({ files:[file], title:'Ticket de pago', text:texto }); }
-    catch(e){ if(!e || e.name!=='AbortError') respaldoEnvioTicket(dataUrl, texto, waNumber); return; }
-    if(pr && pr.then) pr.then(function(){}, function(e){ if(e && e.name==='AbortError') return; respaldoEnvioTicket(dataUrl, texto, waNumber); });
+  if(!canvas || typeof canvas.toBlob !== 'function'){
+    toast('Este navegador no puede compartir la imagen: descarga el ticket y adjúntalo en WhatsApp');
     return;
   }
-  respaldoEnvioTicket(dataUrl, texto, waNumber);
+  canvas.toBlob(function(blob){
+    if(!blob){
+      respaldoEnvioTicket();
+      return;
+    }
+    let file = null;
+    try{ file = new File([blob], 'ticket-pago.png', {type:'image/png'}); }catch(e){ file = null; }
+    if(file && navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
+      let pr = null;
+      try{ pr = navigator.share({ files:[file], title:'Ticket de pago', text:texto }); }
+      catch(e){ if(!e || e.name!=='AbortError') respaldoEnvioTicket(); return; }
+      if(pr && pr.then) pr.then(function(){}, function(e){
+        if(e && e.name==='AbortError') return; // el usuario canceló el menú
+        respaldoEnvioTicket();
+      });
+      return;
+    }
+    respaldoEnvioTicket();
+  }, 'image/png');
 }
 function descargarDataUrl(dataUrl){
   const a = document.createElement('a'); a.href = dataUrl; a.download = 'ticket-pago.png'; a.click();
 }
-function respaldoEnvioTicket(dataUrl, texto, waNumber){
-  /* Sin número no hay a quién mandar: el ticket se descarga y se dice claro. */
-  if(!waNumber){
-    if(dataUrl) descargarDataUrl(dataUrl);
-    toast('No hay número de WhatsApp guardado: el ticket se descargó, adjúntalo manualmente en WhatsApp');
-    return;
+/* Respaldo honesto cuando el navegador no puede compartir la imagen: se
+   descarga el ticket para adjuntarlo a mano. No hay envío de solo texto. */
+function respaldoEnvioTicket(){
+  const cv = window.__tkCanvas;
+  if(cv){
+    try{ descargarDataUrl(cv.__dataUrl || (cv.__dataUrl = cv.toDataURL('image/png'))); }catch(e){}
   }
-  const w = abrirWhatsApp({ waNumber, text:texto });
-  if(w){
-    /* wa.me solo lleva el texto: se descarga el ticket para adjuntarlo. */
-    if(dataUrl) descargarDataUrl(dataUrl);
-    toast('Se abrió WhatsApp con el mensaje: adjunta el ticket que se descargó');
-    return;
-  }
-  if(dataUrl) descargarDataUrl(dataUrl);
-  toast('No se pudo abrir WhatsApp aquí: el ticket se descargó, adjúntalo manualmente en WhatsApp');
+  toast('Este navegador no puede compartir la imagen: el ticket se descargó, adjúntalo en WhatsApp');
 }
 function descargarTicketActual(){
   const cv = window.__tkCanvas; if(!cv) return;
@@ -2052,11 +2034,11 @@ function mostrarTicketPreview(canvas, texto, phone){
   const dataUrl = canvas.__dataUrl || (canvas.__dataUrl = canvas.toDataURL('image/png'));
   openModal(`<h3>🎟️ Ticket listo</h3>
     <div class="ticket-preview"><img src="${dataUrl}" alt="Ticket" /></div>
-    <p class="small muted" style="text-align:center">Toca «Enviar por WhatsApp» para mandarlo: así el navegador sí permite abrir WhatsApp.</p>
+    <p class="small muted" style="text-align:center">Toca «Compartir ticket» y elige WhatsApp, Messenger o la app que quieras: se manda la imagen del ticket.</p>
     <div class="modal-actions">
       <button class="btn-ghost" data-act="closeModal">Cerrar</button>
       <button class="btn-ghost" data-act="descargarTicketActual">⬇️ Descargar ticket</button>
-      <button class="btn-wa" data-act="compartirTicketActual">📲 Enviar por WhatsApp</button>
+      <button class="btn-wa" data-act="compartirTicketActual">📤 Compartir ticket</button>
     </div>`);
   window.__tkCanvas = canvas; window.__tkTexto = texto; window.__tkPhone = phone;
   /* El envío NO se dispara solo: sin clic del usuario el navegador en-app
