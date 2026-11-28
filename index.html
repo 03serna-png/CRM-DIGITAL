@@ -798,6 +798,12 @@ $('overlay').addEventListener('click', e=>{ if(e.target.id==='overlay') closeMod
 function cobradoEsteMes(){
   const ym = hoyISO().slice(0,7); let total = 0;
   clients.forEach(c=>{ (c.pagos||[]).forEach(p=>{ if((p.fecha||'').slice(0,7)===ym) total += (Number(p.monto)||0) + (Number(p.recargo)||0); }); });
+  /* Las recargas y SIM pagadas también son cobros del mes: antes no
+     contaban y el Panel decía $0 aunque se hubieran cobrado recargas.
+     fechaPago es la fecha del cobro; si una recarga vieja no la trae, se
+     usa su fecha de registro como aproximación. */
+  recargas.forEach(r=>{ if(r.status==='pagada' && ((r.fechaPago||r.fecha||'').slice(0,7)===ym)) total += (Number(r.amount)||0) + (Number(r.recargoCobrado)||0); });
+  simSales.forEach(x=>{ if(x.status==='pagada' && ((x.fechaPago||x.fecha||'').slice(0,7)===ym)) total += (Number(x.amount)||0) + (Number(x.recargoCobrado)||0); });
   return total;
 }
 /* Próximos a pagar: TODO lo pendiente, ordenado según se acerca su fecha
@@ -963,7 +969,7 @@ function verHistorial(id){
 
 /* ---------------- Pagos (cuota / abono) ---------------- */
 function openPayModal(id){
-  const c = findClient(id); if(!c) return;
+  const c = findClient(id); if(!c){ toast('No encontré ese cliente, intenta recargar la página'); return; }
   const q = proximaCuotaPendiente(c);
   const sugerido = q ? q.monto : saldo(c);
   openModal(`
@@ -1989,14 +1995,18 @@ function abrirWhatsApp(opts){
    3) último respaldo: se descarga el ticket y se abre WhatsApp con el texto.
    El archivo se arma de forma síncrona (toDataURL) para no perder el gesto del
    usuario: sin gesto, el navegador bloquea tanto compartir como la pestaña. */
+/* Enviar el ticket por WhatsApp. Se llama SIEMPRE desde un clic del
+   usuario (botón "Enviar por WhatsApp" del modal): sin gesto directo el
+   navegador en-app bloquea compartir y las ventanas, y el aviso anterior
+   mentía diciendo que se había abierto algo cuando no se abrió nada.
+   1) diálogo de compartir del sistema con la imagen (ahí eliges WhatsApp);
+   2) si no hay compartir disponible o falla, se abre wa.me con el texto
+      desde ese mismo clic; el ticket se descarga para adjuntarlo.
+   Nunca se afirma que WhatsApp se abrió sin comprobar window.open. */
 function compartirTicket(canvas, texto, phone){
   const waNumber = buildWaNumber(phone);
   let dataUrl = '', file = null;
   try{
-    /* toDataURL de un canvas de 1176x5700 es un trabajo síncrono pesado en
-       el hilo principal (varios MB en base64 + atob + bucle por byte).
-       Antes se hacía dos veces por ticket (vista previa + envío). Ahora se
-       calcula una sola vez por canvas y se reutiliza. */
     dataUrl = canvas.__dataUrl || (canvas.__dataUrl = canvas.toDataURL('image/png'));
     const bin = atob(dataUrl.slice(dataUrl.indexOf(',')+1));
     const arr = new Uint8Array(bin.length);
@@ -2004,75 +2014,33 @@ function compartirTicket(canvas, texto, phone){
     file = new File([arr], 'ticket-pago.png', {type:'image/png'});
   }catch(e){ file = null; dataUrl = ''; }
   if(file && navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
-    try{
-      const p = navigator.share({ files:[file], title:'Ticket de pago', text:texto });
-      if(p && p.catch) p.catch(e=>{
-        if(e && e.name==='AbortError') return; // el usuario canceló el diálogo
-        respaldoEnvioTicket(dataUrl, texto, waNumber); // el contenedor lo bloqueó: plan B
-      });
-    }catch(e){
-      if(!e || e.name!=='AbortError') respaldoEnvioTicket(dataUrl, texto, waNumber);
-    }
+    let pr = null;
+    try{ pr = navigator.share({ files:[file], title:'Ticket de pago', text:texto }); }
+    catch(e){ if(!e || e.name!=='AbortError') respaldoEnvioTicket(dataUrl, texto, waNumber); return; }
+    if(pr && pr.then) pr.then(function(){}, function(e){ if(e && e.name==='AbortError') return; respaldoEnvioTicket(dataUrl, texto, waNumber); });
     return;
   }
   respaldoEnvioTicket(dataUrl, texto, waNumber);
 }
+function descargarDataUrl(dataUrl){
+  const a = document.createElement('a'); a.href = dataUrl; a.download = 'ticket-pago.png'; a.click();
+}
 function respaldoEnvioTicket(dataUrl, texto, waNumber){
-  if(dataUrl && abrirPaginaEnvioTicket(dataUrl, texto, waNumber)){
-    toast('Se abrió la pestaña de envío: toca «Enviar por WhatsApp» y elige WhatsApp');
+  /* Sin número no hay a quién mandar: el ticket se descarga y se dice claro. */
+  if(!waNumber){
+    if(dataUrl) descargarDataUrl(dataUrl);
+    toast('No hay número de WhatsApp guardado: el ticket se descargó, adjúntalo manualmente en WhatsApp');
     return;
   }
-  if(dataUrl){
-    const a = document.createElement('a');
-    a.href = dataUrl; a.download = 'ticket-pago.png'; a.click();
-  }
-  /* Si el navegador bloquea las ventanas (visores en-app, bloqueador de
-     ventanas), window.open devuelve null: no se puede decir que WhatsApp
-     se abrió cuando no se abrió. */
   const w = abrirWhatsApp({ waNumber, text:texto });
-  if(w) toast(dataUrl ? 'Ticket descargado: adjúntalo en el WhatsApp que se abrió' : 'Se abrió WhatsApp con el mensaje');
-  else toast(dataUrl ? 'No se pudo abrir WhatsApp aquí: el ticket se descargó, adjúntalo manualmente en WhatsApp' : 'No se pudo abrir WhatsApp en este navegador');
-}
-/* Pestaña de envío fuera del contenedor de la app: al ser una ventana principal,
-   el menú de compartir del sistema (Windows/Android) sí puede mandar la imagen
-   directo a WhatsApp, igual que en el original servido como página normal. */
-function abrirPaginaEnvioTicket(dataUrl, texto, waNumber){
-  const enc = encodeURIComponent(texto);
-  const waUrl = waNumber ? `https://wa.me/${waNumber}?text=${enc}` : `https://api.whatsapp.com/send?text=${enc}`;
-  const textoJs = JSON.stringify(texto).replace(/<\//g, '<\\/');
-  const html = '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">'
-    + '<meta name="viewport" content="width=device-width, initial-scale=1">'
-    + '<title>Enviar ticket por WhatsApp</title>'
-    + '<style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#0b1e3a;color:#fff;text-align:center;padding:24px 16px 40px}'
-    + 'h1{font-size:20px;margin:4px 0 16px}img{max-width:min(420px,92vw);max-height:52vh;border-radius:14px;box-shadow:0 10px 34px rgba(0,0,0,.45)}'
-    + '.share{display:block;width:min(420px,92vw);margin:20px auto 10px;padding:16px;border:0;border-radius:14px;background:#22c064;color:#fff;font-size:18px;font-weight:700;cursor:pointer}'
-    + '.share:active{transform:scale(.99)}#st{min-height:22px;color:#bcd3f5;font-size:14px;margin:8px auto;max-width:460px}'
-    + '#fb{display:none;margin-top:14px}.fb-btn{display:block;width:min(420px,92vw);margin:10px auto;padding:13px;border-radius:12px;background:#173a68;color:#fff;font-size:15px;font-weight:600;text-decoration:none;box-sizing:border-box}'
-    + '.nota{color:#8fb0dd;font-size:13px;max-width:460px;margin:14px auto 0}</style></head><body>'
-    + '<h1>🎟️ Ticket listo para enviar</h1>'
-    + '<img id="tk" alt="Ticket de pago">'
-    + '<button class="share" id="btnShare" type="button">📲 Enviar por WhatsApp</button>'
-    + '<p id="st">Toca el botón: se abre el menú de compartir con la imagen del ticket y eliges WhatsApp.</p>'
-    + '<div id="fb"><a class="fb-btn" id="dl" download="ticket-pago.png">⬇️ Descargar el ticket</a>'
-    + '<a class="fb-btn" id="walink" target="_blank" rel="noopener">💬 Abrir WhatsApp con el mensaje</a>'
-    + '<p class="nota">Si usas el respaldo: descarga el ticket, abre WhatsApp y adjunta la imagen en el chat.</p></div>'
-    + '<script>var TEXTO=' + textoJs + ';var WA=' + JSON.stringify(waUrl) + ';var DATA="' + dataUrl + '";'
-    + 'var st=document.getElementById("st");document.getElementById("tk").src=DATA;'
-    + 'function respaldo(msg){st.textContent=msg;var fb=document.getElementById("fb");fb.style.display="block";document.getElementById("dl").href=DATA;document.getElementById("walink").href=WA;}'
-    + 'async function enviar(){try{var blob=await (await fetch(DATA)).blob();var file=new File([blob],"ticket-pago.png",{type:"image/png"});'
-    + 'if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:"Ticket de pago",text:TEXTO});st.textContent="✅ Se abrió el menú de compartir: elige WhatsApp para mandar la imagen.";}'
-    + 'else{respaldo("Este navegador no puede compartir la imagen directo. Descarga el ticket y adjúntalo en WhatsApp.");}}'
-    + 'catch(e){if(e&&e.name==="AbortError"){st.textContent="Compartir cancelado: toca el botón para intentarlo de nuevo.";}else{respaldo("No se pudo abrir el menú de compartir. Descarga el ticket y adjúntalo en WhatsApp.");}}}'
-    + 'document.getElementById("btnShare").addEventListener("click",enviar);'
-    + '<\/script></body></html>';
-  try{
-    const blob = new Blob([html], {type:'text/html'});
-    const url = URL.createObjectURL(blob);
-    const w = window.open(url, '_blank');
-    if(w){ setTimeout(()=>URL.revokeObjectURL(url), 60000); return true; }
-    URL.revokeObjectURL(url);
-  }catch(e){ /* sin pestaña: cae al respaldo de descarga */ }
-  return false;
+  if(w){
+    /* wa.me solo lleva el texto: se descarga el ticket para adjuntarlo. */
+    if(dataUrl) descargarDataUrl(dataUrl);
+    toast('Se abrió WhatsApp con el mensaje: adjunta el ticket que se descargó');
+    return;
+  }
+  if(dataUrl) descargarDataUrl(dataUrl);
+  toast('No se pudo abrir WhatsApp aquí: el ticket se descargó, adjúntalo manualmente en WhatsApp');
 }
 function descargarTicketActual(){
   const cv = window.__tkCanvas; if(!cv) return;
@@ -2084,21 +2052,23 @@ function mostrarTicketPreview(canvas, texto, phone){
   const dataUrl = canvas.__dataUrl || (canvas.__dataUrl = canvas.toDataURL('image/png'));
   openModal(`<h3>🎟️ Ticket listo</h3>
     <div class="ticket-preview"><img src="${dataUrl}" alt="Ticket" /></div>
+    <p class="small muted" style="text-align:center">Toca «Enviar por WhatsApp» para mandarlo: así el navegador sí permite abrir WhatsApp.</p>
     <div class="modal-actions">
       <button class="btn-ghost" data-act="closeModal">Cerrar</button>
       <button class="btn-ghost" data-act="descargarTicketActual">⬇️ Descargar ticket</button>
       <button class="btn-wa" data-act="compartirTicketActual">📲 Enviar por WhatsApp</button>
     </div>`);
   window.__tkCanvas = canvas; window.__tkTexto = texto; window.__tkPhone = phone;
-  // Al generar el ticket salta solo el envío por WhatsApp (diálogo de compartir o la app)
-  compartirTicket(canvas, texto, phone);
+  /* El envío NO se dispara solo: sin clic del usuario el navegador en-app
+     bloquea compartir y las ventanas. El usuario toca "Enviar por
+     WhatsApp" y ese gesto sí permite abrir WhatsApp / el diálogo. */
 }
 function ticketCliente(id){
-  const c = findClient(id); if(!c) return;
+  const c = findClient(id); if(!c){ toast('No encontré ese cliente, intenta recargar la página'); return; }
   abrirSelectorTicket(id, 'ticket');
 }
 function ticketRecordatorio(id){
-  const c = findClient(id); if(!c) return;
+  const c = findClient(id); if(!c){ toast('No encontré ese cliente, intenta recargar la página'); return; }
   abrirSelectorTicket(id, 'recordatorio');
 }
 function mostrarTicketPago(c, monto, recargo, fecha, cuotaNumero){
@@ -2144,7 +2114,7 @@ function renderCobrar(){
   const totEl = $('cobrarTotal'); if(totEl) totEl.textContent = fmtMoney(totalPorCobrar());
   $('cobrarBody').innerHTML = items.length ? items.map(it=>{
     if(it.kind==='cliente'){
-      const c = clients.find(x=>Number(x.id)===Number(it.id));
+      const c = buscarPorId(clients, it.id); if(!c) return '';
       return `<div class="pending-item"><div class="grow">
       <div class="pending-name name-link" title="Entrar al cliente" data-act="openClientModal" data-a1="${it.id}">${serviceIcon(c.service)} ${esc(it.name)}</div>
       <div class="pending-meta">${esc(it.meta)}</div></div>
@@ -2498,13 +2468,13 @@ function renderGestiones(){
     <button class="btn-danger-ghost btn-sm" data-act="eliminarGestion" data-a1="${g.id}">🗑️</button></div>`).join('')
     : '<div class="empty"><div class="empty-ic">📋</div>Sin gestiones. Solicita un trámite desde Trámites Oficiales.</div>';
 }
-function completarGestion(id){ const g = gestiones.find(x=>Number(x.id)===Number(id)); if(g){ g.estado='Completado'; persist(); renderAll(); } }
+function completarGestion(id){ const g = buscarPorId(gestiones, id); if(!g){ toast('No encontré esa gestión, intenta recargar la página'); return; } g.estado='Completado'; persist(); renderAll(); }
 function cobrarGestion(id){
-  const g = gestiones.find(x=>Number(x.id)===Number(id)); if(!g) return;
+  const g = buscarPorId(gestiones, id); if(!g){ toast('No encontré esa gestión, intenta recargar la página'); return; }
   clients.push({id:nextId(clients), name:g.cliente, phone:g.telefono||'', service:g.tramite, cost:0, amount:Number(g.precio)||0, paid:0, due:hoyISO(), card:'', msi:0, pagos:[]});
   g.estado = 'Completado'; persist(); renderAll(); toast('Cliente creado en Por Cobrar');
 }
-function eliminarGestion(id){ gestiones = gestiones.filter(x=>Number(x.id)!==Number(id)); persist(); renderAll(); }
+function eliminarGestion(id){ gestiones = gestiones.filter(x=>String(x.id)!==String(id)); persist(); renderAll(); }
 
 /* ---------------- Recargas y SIM ---------------- */
 function diasDesde(fechaBase, fechaRef){ const base = new Date(fechaBase+'T00:00:00'); const ref = fechaRef ? new Date(fechaRef+'T00:00:00') : new Date(hoyISO()+'T00:00:00'); return Math.floor((ref-base)/86400000); }
@@ -2532,9 +2502,29 @@ function guardarRecarga(){
   recargas.push({id:nextId(recargas), name, phone:$('rPhone').value.trim(), carrier:$('rCarrier').value, amount, fecha:hoyISO(), status:'pendiente'});
   persist(); renderAll(); closeModal(); toast('Recarga registrada como pendiente');
 }
+/* Búsqueda tolerante por id: las recargas/SIM/clientes viejos pueden
+   traer el id como texto ("r-12", UUID, etc.). Number() de eso es NaN y el
+   find nunca encontraba nada, así que el botón no hacía NADA en silencio.
+   Comparar como texto funciona con id numérico y con id de texto. */
+function buscarPorId(arr, id){ return arr.find(x=>String(x.id)===String(id)) || null; }
+/* Recargas/SIM viejas pueden traer datos en formato viejo (fecha vacía,
+   monto como texto, compañía vacía). Se normalizan para que el ticket
+   siempre se pueda dibujar y Cobrar/Recordar no se queden sin hacer nada. */
+function datosRecargaSeguros(r, esSim){
+  const monto = Number(r.amount)||0;
+  const fecha = (r.fecha && /^\d{4}-\d{2}-\d{2}/.test(String(r.fecha))) ? String(r.fecha).slice(0,10) : hoyISO();
+  const nombre = (r.name||'').trim() || 'Cliente';
+  const tel = (r.phone||'').trim();
+  const carrier = (r.carrier||'').trim();
+  const company = (r.company||'').trim();
+  const etiqueta = esSim ? ((r.type||'SIM') + ' ' + company).trim() : ('Recarga ' + carrier).trim();
+  return {monto, fecha, nombre, tel, carrier, company, etiqueta};
+}
 function cobrarRecarga(id){
-  const r = recargas.find(x=>Number(x.id)===Number(id)); if(!r) return;
-  const rec = recargoServicio(r.fecha, r.amount);
+  const r = buscarPorId(recargas, id);
+  if(!r){ toast('No encontré esa recarga, intenta recargar la página'); console.warn('cobrarRecarga: id no encontrado', id); return; }
+  const d = datosRecargaSeguros(r, false);
+  const rec = recargoServicio(d.fecha, d.monto);
   /* El pago queda registrado ANTES de generar el ticket: aunque el envío
      por WhatsApp falle o el navegador bloquee las ventanas, la recarga ya
      está marcada como pagada y así se ve en la lista. */
@@ -2542,26 +2532,28 @@ function cobrarRecarga(id){
   persist(); renderAll();
   toast('✅ Recarga pagada');
   try{
-    const texto = `✅ Hola ${r.name}, tu recarga ${r.carrier} de ${fmtMoney(r.amount)}${rec?` + recargo ${fmtMoney(rec)}`:''} quedó pagada. ¡Gracias! — ${settings.nombreNegocio||'Servicios Digitales'}`;
+    const texto = `✅ Hola ${d.nombre}, tu recarga${d.carrier ? ' '+d.carrier : ''} de ${fmtMoney(d.monto)}${rec?` + recargo ${fmtMoney(rec)}`:''} quedó pagada. ¡Gracias! — ${settings.nombreNegocio||'Servicios Digitales'}`;
     const kind = rec>0 ? 'bronce' : 'oro';
-    mostrarTicketPreview(dibujarTicketServicio(kind, {servicio:'Recarga '+r.carrier, nombre:r.name, tel:r.phone||'', monto:Number(r.amount)||0, recargo:rec, recargoPct:10, fechaAplicacion:r.fecha, fechaLimite:fechaLimiteServicio(r.fecha), folioNum:String(r.id)}), texto, r.phone);
-  }catch(e){ /* el pago ya quedó registrado; solo falló el ticket */ }
+    mostrarTicketPreview(dibujarTicketServicio(kind, {servicio:d.etiqueta, nombre:d.nombre, tel:d.tel, monto:d.monto, recargo:rec, recargoPct:10, fechaAplicacion:d.fecha, fechaLimite:fechaLimiteServicio(d.fecha), folioNum:String(r.id)}), texto, d.tel);
+  }catch(e){ console.error('cobrarRecarga: falló el ticket (el pago ya quedó registrado)', e); }
 }
 function recordarRecarga(id){
-  const r = recargas.find(x=>Number(x.id)===Number(id)); if(!r) return;
-  const rec = recargoServicio(r.fecha, r.amount);
-  const total = (Number(r.amount)||0) + rec;
+  const r = buscarPorId(recargas, id);
+  if(!r){ toast('No encontré esa recarga, intenta recargar la página'); console.warn('recordarRecarga: id no encontrado', id); return; }
+  const d = datosRecargaSeguros(r, false);
+  const rec = recargoServicio(d.fecha, d.monto);
+  const total = d.monto + rec;
   const kind = rec>0 ? 'rojo' : 'gris';
-  const texto = `Hola ${r.name}! Te escribo de ${settings.nombreNegocio||'Servicios Digitales'} para recordarte que tu recarga de ${r.carrier} por ${fmtMoney(r.amount)} sigue pendiente de pago.${rec?` Como ya pasaron más de 10 días, se le sumó un recargo del 10% (total ${fmtMoney(total)}).`:''} Cualquier duda con gusto te apoyo 🙌`;
+  const texto = `Hola ${d.nombre}! Te escribo de ${settings.nombreNegocio||'Servicios Digitales'} para recordarte que tu recarga${d.carrier ? ' '+d.carrier : ''} por ${fmtMoney(d.monto)} sigue pendiente de pago.${rec?` Como ya pasaron más de 10 días, se le sumó un recargo del 10% (total ${fmtMoney(total)}).`:''} Cualquier duda con gusto te apoyo 🙌`;
   /* Sin teléfono no hay a quién mandar el WhatsApp, pero el ticket se
      muestra igual en pantalla para enviarlo manualmente: antes solo salía
      un aviso y no se podía mandar el recordatorio. */
-  if(!r.phone) toast('Esta recarga no tiene número de WhatsApp: elige el ticket para enviarlo manualmente');
+  if(!d.tel) toast('Esta recarga no tiene número de WhatsApp: elige el ticket para enviarlo manualmente');
   try{
-    mostrarTicketPreview(dibujarTicketServicio(kind, {servicio:'Recarga '+r.carrier, nombre:r.name, tel:r.phone||'', monto:Number(r.amount)||0, recargo:rec, recargoPct:10, fechaAplicacion:r.fecha, fechaLimite:fechaLimiteServicio(r.fecha), folioNum:String(r.id)}), texto, r.phone);
-  }catch(e){ toast('No se pudo generar el ticket; intenta de nuevo'); }
+    mostrarTicketPreview(dibujarTicketServicio(kind, {servicio:d.etiqueta, nombre:d.nombre, tel:d.tel, monto:d.monto, recargo:rec, recargoPct:10, fechaAplicacion:d.fecha, fechaLimite:fechaLimiteServicio(d.fecha), folioNum:String(r.id)}), texto, d.tel);
+  }catch(e){ console.error('recordarRecarga: falló el ticket', e); toast('No se pudo generar el ticket; intenta de nuevo'); }
 }
-function eliminarRecarga(id){ recargas = recargas.filter(x=>Number(x.id)!==Number(id)); persist(); renderAll(); }
+function eliminarRecarga(id){ recargas = recargas.filter(x=>String(x.id)!==String(id)); persist(); renderAll(); }
 function renderSim(){
   $('simBody').innerHTML = simSales.length ? [...simSales].sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||'')).map(s=>{
     const rec = s.status==='pendiente' ? recargoServicio(s.fecha, s.amount) : 0;
@@ -2587,30 +2579,34 @@ function guardarSim(){
   persist(); renderAll(); closeModal(); toast('Venta registrada como pendiente');
 }
 function cobrarSim(id){
-  const s = simSales.find(x=>Number(x.id)===Number(id)); if(!s) return;
-  const rec = recargoServicio(s.fecha, s.amount);
+  const sm = buscarPorId(simSales, id);
+  if(!sm){ toast('No encontré esa venta de SIM, intenta recargar la página'); console.warn('cobrarSim: id no encontrado', id); return; }
+  const d = datosRecargaSeguros(sm, true);
+  const rec = recargoServicio(d.fecha, d.monto);
   /* Igual que en recargas: el pago queda registrado antes del ticket. */
-  s.status = 'pagada'; s.fechaPago = hoyISO(); s.recargoCobrado = rec;
+  sm.status = 'pagada'; sm.fechaPago = hoyISO(); sm.recargoCobrado = rec;
   persist(); renderAll();
   toast('✅ SIM pagada');
   try{
-    const texto = `✅ Hola ${s.name}, tu ${s.type} ${s.company} de ${fmtMoney(s.amount)}${rec?` + recargo ${fmtMoney(rec)}`:''} quedó pagada. ¡Gracias! — ${settings.nombreNegocio||'Servicios Digitales'}`;
+    const texto = `✅ Hola ${d.nombre}, tu ${d.etiqueta} de ${fmtMoney(d.monto)}${rec?` + recargo ${fmtMoney(rec)}`:''} quedó pagada. ¡Gracias! — ${settings.nombreNegocio||'Servicios Digitales'}`;
     const kind = rec>0 ? 'bronce' : 'oro';
-    mostrarTicketPreview(dibujarTicketServicio(kind, {servicio:`${s.type} ${s.company}`, nombre:s.name, tel:s.phone||'', monto:Number(s.amount)||0, recargo:rec, recargoPct:10, fechaAplicacion:s.fecha, fechaLimite:fechaLimiteServicio(s.fecha), folioNum:String(s.id)}), texto, s.phone);
-  }catch(e){ /* el pago ya quedó registrado; solo falló el ticket */ }
+    mostrarTicketPreview(dibujarTicketServicio(kind, {servicio:d.etiqueta, nombre:d.nombre, tel:d.tel, monto:d.monto, recargo:rec, recargoPct:10, fechaAplicacion:d.fecha, fechaLimite:fechaLimiteServicio(d.fecha), folioNum:String(sm.id)}), texto, d.tel);
+  }catch(e){ console.error('cobrarSim: falló el ticket (el pago ya quedó registrado)', e); }
 }
 function recordarSim(id){
-  const s = simSales.find(x=>Number(x.id)===Number(id)); if(!s) return;
-  const rec = recargoServicio(s.fecha, s.amount);
-  const total = (Number(s.amount)||0) + rec;
+  const sm = buscarPorId(simSales, id);
+  if(!sm){ toast('No encontré esa venta de SIM, intenta recargar la página'); console.warn('recordarSim: id no encontrado', id); return; }
+  const d = datosRecargaSeguros(sm, true);
+  const rec = recargoServicio(d.fecha, d.monto);
+  const total = d.monto + rec;
   const kind = rec>0 ? 'rojo' : 'gris';
-  const texto = `Hola ${s.name}! Te escribo de ${settings.nombreNegocio||'Servicios Digitales'} para recordarte que tu ${s.type} de ${s.company} por ${fmtMoney(s.amount)} sigue pendiente de pago.${rec?` Como ya pasaron más de 10 días, se le sumó un recargo del 10% (total ${fmtMoney(total)}).`:''} Cualquier duda con gusto te apoyo 🙌`;
-  if(!s.phone) toast('Esta venta no tiene número de WhatsApp: elige el ticket para enviarlo manualmente');
+  const texto = `Hola ${d.nombre}! Te escribo de ${settings.nombreNegocio||'Servicios Digitales'} para recordarte que tu ${d.etiqueta} por ${fmtMoney(d.monto)} sigue pendiente de pago.${rec?` Como ya pasaron más de 10 días, se le sumó un recargo del 10% (total ${fmtMoney(total)}).`:''} Cualquier duda con gusto te apoyo 🙌`;
+  if(!d.tel) toast('Esta venta no tiene número de WhatsApp: elige el ticket para enviarlo manualmente');
   try{
-    mostrarTicketPreview(dibujarTicketServicio(kind, {servicio:`${s.type} ${s.company}`, nombre:s.name, tel:s.phone||'', monto:Number(s.amount)||0, recargo:rec, recargoPct:10, fechaAplicacion:s.fecha, fechaLimite:fechaLimiteServicio(s.fecha), folioNum:String(s.id)}), texto, s.phone);
-  }catch(e){ toast('No se pudo generar el ticket; intenta de nuevo'); }
+    mostrarTicketPreview(dibujarTicketServicio(kind, {servicio:d.etiqueta, nombre:d.nombre, tel:d.tel, monto:d.monto, recargo:rec, recargoPct:10, fechaAplicacion:d.fecha, fechaLimite:fechaLimiteServicio(d.fecha), folioNum:String(sm.id)}), texto, d.tel);
+  }catch(e){ console.error('recordarSim: falló el ticket', e); toast('No se pudo generar el ticket; intenta de nuevo'); }
 }
-function eliminarSim(id){ simSales = simSales.filter(x=>Number(x.id)!==Number(id)); persist(); renderAll(); }
+function eliminarSim(id){ simSales = simSales.filter(x=>String(x.id)!==String(id)); persist(); renderAll(); }
 /* ---------------- Inventario ---------------- */
 function renderInventario(){
   $('inventarioBody').innerHTML = inventario.length ? inventario.map(p=>`<tr><td data-th="Producto"><b>${esc(p.nombre||'')}</b></td><td class="num" data-th="Costo">${fmtMoney(p.costo)}</td><td class="num" data-th="Precio">${fmtMoney(p.precio)}</td><td class="num" data-th="Stock">${p.stock||0}</td>
@@ -3170,7 +3166,7 @@ function runAction(el){
     }
   }
   try{ fn.apply(el, args); }
-  catch(err){ try{ toast('⚠️ Esa acción falló; intenta de nuevo'); }catch(e){} }
+  catch(err){ console.error('Acción fallida:', name, err); try{ toast('⚠️ Esa acción falló; intenta de nuevo'); }catch(e){} }
 }
 document.addEventListener('click', e=>{ const el = e.target && e.target.closest ? e.target.closest('[data-act]') : null; if(el) runAction(el); });
 document.addEventListener('change', e=>{ const el = e.target && e.target.closest ? e.target.closest('[data-chg]') : null; if(el) runAction(el); });
