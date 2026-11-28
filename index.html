@@ -375,7 +375,7 @@
       <!-- ============ POR COBRAR ============ -->
       <section class="view" id="view-cobrar">
         <div class="viewhead"><h1 class="pagetitle">Por Cobrar</h1><button class="btn-primary" data-act="iniciarColaRecordatorios">📣 Recordar a todos los que vencen</button></div>
-        <p class="pagesub">Clientes con saldo pendiente, los más urgentes primero.</p>
+        <p class="pagesub">Total pendiente por cobrar: <b id="cobrarTotal">$0</b> · Clientes, recargas y SIM, los más urgentes primero.</p>
         <div class="card"><div id="cobrarBody"></div></div>
       </section>
 
@@ -835,7 +835,7 @@ function pendientesLista(){
 function renderPanel(){
   $('heroNegocioNombre').textContent = settings.nombreNegocio || 'Servicios Digitales';
   $('sideNegocio').textContent = settings.nombreNegocio || 'Servicios Digitales';
-  const porCobrar = clients.reduce((s,c)=>s+saldo(c),0);
+  const porCobrar = totalPorCobrar();
   $('heroPorCobrar').textContent = fmtMoney0(porCobrar);
   $('statClientes').textContent = clients.length;
   $('statPorCobrar').textContent = fmtMoney0(porCobrar);
@@ -862,8 +862,13 @@ function renderPanel(){
     const ini = p.kind==='cliente' ? (p.name||'?').trim().split(/\s+/).slice(0,2).map(w=>w.charAt(0).toUpperCase()).join('') : (iconoPorTipo[p.kind]||'•');
     const accion = accionPorTipo[p.kind] || ['openClientModal','Entrar al cliente'];
     const destino = p.kind==='pagar' ? 'pagar' : p.id;
+    /* Recargas y SIM también se pueden cobrar desde aquí, no solo
+       recordar: el botón anidado gana al renglón (closest encuentra el
+       botón primero), y con data-enter el teclado también lo respeta. */
+    const btnCobrar = p.kind==='recarga' ? `<button class="btn-primary btn-sm" data-act="cobrarRecarga" data-a1="${p.id}" data-enter="1">Cobrar</button>`
+      : p.kind==='sim' ? `<button class="btn-primary btn-sm" data-act="cobrarSim" data-a1="${p.id}" data-enter="1">Cobrar</button>` : '';
     return `<div class="pending-item" role="button" tabindex="0" title="${accion[1]}" data-act="${accion[0]}" data-a1="${destino}" data-enter="1"><div class="avatar">${esc(ini)}</div><div class="grow"><div class="pending-name">${esc(p.name)}</div><div class="pending-meta">${esc(p.meta)}</div></div>
-    <span class="pill ${p.st.cls}">${p.st.label}</span></div>`;
+    <span class="pill ${p.st.cls}">${p.st.label}</span>${btnCobrar}</div>`;
   }).join('') : '<div class="empty"><div class="empty-ic">🎉</div>No hay pendientes. Todo cobrado.</div>';
 }
 
@@ -1971,9 +1976,9 @@ function buildWaNumber(raw){
    navegador pide permiso para abrir la app CADA vez (no guarda el «permitir
    siempre» viniendo de muse.ai) y además deja una pestaña about:blank vacía. */
 function abrirWhatsApp(opts){
-  if(!opts.waNumber) return;
+  if(!opts.waNumber) return null;
   const texto = encodeURIComponent(opts.text||'');
-  window.open(`https://wa.me/${opts.waNumber}?text=${texto}`, '_blank');
+  return window.open(`https://wa.me/${opts.waNumber}?text=${texto}`, '_blank');
 }
 /* Enviar el ticket con su imagen a WhatsApp, como el original de GitHub:
    1) diálogo de compartir del sistema con la imagen (ahí eliges WhatsApp);
@@ -2020,9 +2025,13 @@ function respaldoEnvioTicket(dataUrl, texto, waNumber){
   if(dataUrl){
     const a = document.createElement('a');
     a.href = dataUrl; a.download = 'ticket-pago.png'; a.click();
-    toast('Ticket descargado: adjúntalo en el WhatsApp que se abrió');
   }
-  abrirWhatsApp({ waNumber, text:texto });
+  /* Si el navegador bloquea las ventanas (visores en-app, bloqueador de
+     ventanas), window.open devuelve null: no se puede decir que WhatsApp
+     se abrió cuando no se abrió. */
+  const w = abrirWhatsApp({ waNumber, text:texto });
+  if(w) toast(dataUrl ? 'Ticket descargado: adjúntalo en el WhatsApp que se abrió' : 'Se abrió WhatsApp con el mensaje');
+  else toast(dataUrl ? 'No se pudo abrir WhatsApp aquí: el ticket se descargó, adjúntalo manualmente en WhatsApp' : 'No se pudo abrir WhatsApp en este navegador');
 }
 /* Pestaña de envío fuera del contenedor de la app: al ser una ventana principal,
    el menú de compartir del sistema (Windows/Android) sí puede mandar la imagen
@@ -2065,12 +2074,19 @@ function abrirPaginaEnvioTicket(dataUrl, texto, waNumber){
   }catch(e){ /* sin pestaña: cae al respaldo de descarga */ }
   return false;
 }
+function descargarTicketActual(){
+  const cv = window.__tkCanvas; if(!cv) return;
+  const url = cv.__dataUrl || (cv.__dataUrl = cv.toDataURL('image/png'));
+  const a = document.createElement('a'); a.href = url; a.download = 'ticket-pago.png'; a.click();
+  toast('Ticket descargado');
+}
 function mostrarTicketPreview(canvas, texto, phone){
   const dataUrl = canvas.__dataUrl || (canvas.__dataUrl = canvas.toDataURL('image/png'));
   openModal(`<h3>🎟️ Ticket listo</h3>
     <div class="ticket-preview"><img src="${dataUrl}" alt="Ticket" /></div>
     <div class="modal-actions">
       <button class="btn-ghost" data-act="closeModal">Cerrar</button>
+      <button class="btn-ghost" data-act="descargarTicketActual">⬇️ Descargar ticket</button>
       <button class="btn-wa" data-act="compartirTicketActual">📲 Enviar por WhatsApp</button>
     </div>`);
   window.__tkCanvas = canvas; window.__tkTexto = texto; window.__tkPhone = phone;
@@ -2091,16 +2107,59 @@ function mostrarTicketPago(c, monto, recargo, fecha, cuotaNumero){
 }
 
 /* ---------------- Por Cobrar + cola de recordatorios ---------------- */
+/* Total pendiente por cobrar (clientes + recargas + SIM, con recargo si
+   ya pasaron los 10 días): lo usan el Panel y la vista Por Cobrar para
+   que el total y el "Nadie debe nada" tomen en cuenta todo lo pendiente,
+   no solo los clientes. Por pagar NO entra aquí: es dinero que el negocio
+   debe, no dinero por cobrar. */
+function totalPorCobrar(){
+  const totCli = clients.reduce((s,c)=>s+saldo(c),0);
+  const totRec = recargas.filter(r=>r.status==='pendiente').reduce((s,r)=>s+(Number(r.amount)||0)+recargoServicio(r.fecha, r.amount),0);
+  const totSim = simSales.filter(x=>x.status==='pendiente').reduce((s,x)=>s+(Number(x.amount)||0)+recargoServicio(x.fecha, x.amount),0);
+  return totCli + totRec + totSim;
+}
 function renderCobrar(){
-  const list = clients.filter(c=>saldo(c)>0).sort((a,b)=>daysUntil(effectiveDue(a))-daysUntil(effectiveDue(b)));
-  $('cobrarBody').innerHTML = list.length ? list.map(c=>{
-    const st = statusFor(c); const q = proximaCuotaPendiente(c);
+  /* Por Cobrar: clientes con saldo + recargas y SIM pendientes, todos
+     ordenados por fecha límite (la más cercana/vencida primero). Cada
+     renglón tiene su Recordar (ticket que le toca) y su Cobrar. */
+  const items = [];
+  clients.filter(c=>saldo(c)>0).forEach(c=>{
+    const q = proximaCuotaPendiente(c);
+    items.push({kind:'cliente', id:c.id, name:c.name, order:daysUntil(effectiveDue(c)), st:statusFor(c),
+      meta:`${c.service||''}${q?` · Pago ${q.numero}/${c.msi} de ${fmtMoney(q.monto)}`:''} · Saldo ${fmtMoney(saldo(c))} · Vence ${fmtFecha(effectiveDue(c))}`});
+  });
+  recargas.filter(r=>r.status==='pendiente').forEach(r=>{
+    const limite = fechaLimiteServicio(r.fecha), dd = daysUntil(limite), rec = recargoServicio(r.fecha, r.amount);
+    items.push({kind:'recarga', id:r.id, name:r.name, order:dd,
+      st: dd<0 ? {label:'Vencido', cls:'danger'} : dd<=3 ? {label:'Por vencer', cls:'warn'} : {label:'Pendiente', cls:'ok'},
+      meta:`📲 Recarga ${r.carrier} · ${fmtMoney(r.amount)}${rec?` + recargo ${fmtMoney(rec)}`:''} · Límite ${fmtFecha(limite)}`});
+  });
+  simSales.filter(s=>s.status==='pendiente').forEach(s=>{
+    const limite = fechaLimiteServicio(s.fecha), dd = daysUntil(limite), rec = recargoServicio(s.fecha, s.amount);
+    items.push({kind:'sim', id:s.id, name:s.name, order:dd,
+      st: dd<0 ? {label:'Vencido', cls:'danger'} : dd<=3 ? {label:'Por vencer', cls:'warn'} : {label:'Pendiente', cls:'ok'},
+      meta:`📶 ${s.type} ${s.company} · ${fmtMoney(s.amount)}${rec?` + recargo ${fmtMoney(rec)}`:''} · Límite ${fmtFecha(limite)}`});
+  });
+  items.sort((a,b)=>a.order-b.order);
+  const totEl = $('cobrarTotal'); if(totEl) totEl.textContent = fmtMoney(totalPorCobrar());
+  $('cobrarBody').innerHTML = items.length ? items.map(it=>{
+    if(it.kind==='cliente'){
+      const c = clients.find(x=>Number(x.id)===Number(it.id));
+      return `<div class="pending-item"><div class="grow">
+      <div class="pending-name name-link" title="Entrar al cliente" data-act="openClientModal" data-a1="${it.id}">${serviceIcon(c.service)} ${esc(it.name)}</div>
+      <div class="pending-meta">${esc(it.meta)}</div></div>
+      <span class="pill ${it.st.cls}">${it.st.label}</span>
+      <button class="btn-primary btn-sm" data-act="openPayModal" data-a1="${it.id}">💵 Pago</button>
+      <button class="btn-wa btn-sm" data-act="ticketRecordatorio" data-a1="${it.id}">📲 Recordar</button></div>`;
+    }
+    const cob = it.kind==='recarga' ? 'cobrarRecarga' : 'cobrarSim';
+    const rec = it.kind==='recarga' ? 'recordarRecarga' : 'recordarSim';
     return `<div class="pending-item"><div class="grow">
-      <div class="pending-name name-link" title="Entrar al cliente" data-act="openClientModal" data-a1="${c.id}">${serviceIcon(c.service)} ${esc(c.name)}</div>
-      <div class="pending-meta">${esc(c.service||'')}${q?` · Pago ${q.numero}/${c.msi} de ${fmtMoney(q.monto)}`:''} · Saldo ${fmtMoney(saldo(c))} · Vence ${fmtFecha(effectiveDue(c))}</div></div>
-      <span class="pill ${st.cls}">${st.label}</span>
-      <button class="btn-primary btn-sm" data-act="openPayModal" data-a1="${c.id}">💵 Pago</button>
-      <button class="btn-wa btn-sm" data-act="ticketRecordatorio" data-a1="${c.id}">📲 Recordar</button></div>`;
+      <div class="pending-name">${esc(it.name)}</div>
+      <div class="pending-meta">${esc(it.meta)}</div></div>
+      <span class="pill ${it.st.cls}">${it.st.label}</span>
+      <button class="btn-primary btn-sm" data-act="${cob}" data-a1="${it.id}">Cobrar</button>
+      <button class="btn-wa btn-sm" data-act="${rec}" data-a1="${it.id}">📲 Recordar</button></div>`;
   }).join('') : '<div class="empty"><div class="empty-ic">🎉</div>Nadie debe nada. Todo cobrado.</div>';
 }
 let colaRecord = [], colaIdx = 0;
@@ -2476,20 +2535,31 @@ function guardarRecarga(){
 function cobrarRecarga(id){
   const r = recargas.find(x=>Number(x.id)===Number(id)); if(!r) return;
   const rec = recargoServicio(r.fecha, r.amount);
+  /* El pago queda registrado ANTES de generar el ticket: aunque el envío
+     por WhatsApp falle o el navegador bloquee las ventanas, la recarga ya
+     está marcada como pagada y así se ve en la lista. */
   r.status = 'pagada'; r.fechaPago = hoyISO(); r.recargoCobrado = rec;
   persist(); renderAll();
-  const texto = `✅ Hola ${r.name}, tu recarga ${r.carrier} de ${fmtMoney(r.amount)}${rec?` + recargo ${fmtMoney(rec)}`:''} quedó pagada. ¡Gracias! — ${settings.nombreNegocio||'Servicios Digitales'}`;
-  const kind = rec>0 ? 'bronce' : 'oro';
-  compartirTicket(dibujarTicketServicio(kind, {servicio:'Recarga '+r.carrier, nombre:r.name, tel:r.phone||'', monto:Number(r.amount)||0, recargo:rec, recargoPct:10, fechaAplicacion:r.fecha, fechaLimite:fechaLimiteServicio(r.fecha), folioNum:String(r.id)}), texto, r.phone);
+  toast('✅ Recarga pagada');
+  try{
+    const texto = `✅ Hola ${r.name}, tu recarga ${r.carrier} de ${fmtMoney(r.amount)}${rec?` + recargo ${fmtMoney(rec)}`:''} quedó pagada. ¡Gracias! — ${settings.nombreNegocio||'Servicios Digitales'}`;
+    const kind = rec>0 ? 'bronce' : 'oro';
+    mostrarTicketPreview(dibujarTicketServicio(kind, {servicio:'Recarga '+r.carrier, nombre:r.name, tel:r.phone||'', monto:Number(r.amount)||0, recargo:rec, recargoPct:10, fechaAplicacion:r.fecha, fechaLimite:fechaLimiteServicio(r.fecha), folioNum:String(r.id)}), texto, r.phone);
+  }catch(e){ /* el pago ya quedó registrado; solo falló el ticket */ }
 }
 function recordarRecarga(id){
   const r = recargas.find(x=>Number(x.id)===Number(id)); if(!r) return;
-  if(!r.phone){ toast('Esta recarga no tiene número de WhatsApp guardado'); return; }
   const rec = recargoServicio(r.fecha, r.amount);
   const total = (Number(r.amount)||0) + rec;
   const kind = rec>0 ? 'rojo' : 'gris';
   const texto = `Hola ${r.name}! Te escribo de ${settings.nombreNegocio||'Servicios Digitales'} para recordarte que tu recarga de ${r.carrier} por ${fmtMoney(r.amount)} sigue pendiente de pago.${rec?` Como ya pasaron más de 10 días, se le sumó un recargo del 10% (total ${fmtMoney(total)}).`:''} Cualquier duda con gusto te apoyo 🙌`;
-  compartirTicket(dibujarTicketServicio(kind, {servicio:'Recarga '+r.carrier, nombre:r.name, tel:r.phone||'', monto:Number(r.amount)||0, recargo:rec, recargoPct:10, fechaAplicacion:r.fecha, fechaLimite:fechaLimiteServicio(r.fecha), folioNum:String(r.id)}), texto, r.phone);
+  /* Sin teléfono no hay a quién mandar el WhatsApp, pero el ticket se
+     muestra igual en pantalla para enviarlo manualmente: antes solo salía
+     un aviso y no se podía mandar el recordatorio. */
+  if(!r.phone) toast('Esta recarga no tiene número de WhatsApp: elige el ticket para enviarlo manualmente');
+  try{
+    mostrarTicketPreview(dibujarTicketServicio(kind, {servicio:'Recarga '+r.carrier, nombre:r.name, tel:r.phone||'', monto:Number(r.amount)||0, recargo:rec, recargoPct:10, fechaAplicacion:r.fecha, fechaLimite:fechaLimiteServicio(r.fecha), folioNum:String(r.id)}), texto, r.phone);
+  }catch(e){ toast('No se pudo generar el ticket; intenta de nuevo'); }
 }
 function eliminarRecarga(id){ recargas = recargas.filter(x=>Number(x.id)!==Number(id)); persist(); renderAll(); }
 function renderSim(){
@@ -2519,20 +2589,26 @@ function guardarSim(){
 function cobrarSim(id){
   const s = simSales.find(x=>Number(x.id)===Number(id)); if(!s) return;
   const rec = recargoServicio(s.fecha, s.amount);
+  /* Igual que en recargas: el pago queda registrado antes del ticket. */
   s.status = 'pagada'; s.fechaPago = hoyISO(); s.recargoCobrado = rec;
   persist(); renderAll();
-  const texto = `✅ Hola ${s.name}, tu ${s.type} ${s.company} de ${fmtMoney(s.amount)}${rec?` + recargo ${fmtMoney(rec)}`:''} quedó pagada. ¡Gracias! — ${settings.nombreNegocio||'Servicios Digitales'}`;
-  const kind = rec>0 ? 'bronce' : 'oro';
-  compartirTicket(dibujarTicketServicio(kind, {servicio:`${s.type} ${s.company}`, nombre:s.name, tel:s.phone||'', monto:Number(s.amount)||0, recargo:rec, recargoPct:10, fechaAplicacion:s.fecha, fechaLimite:fechaLimiteServicio(s.fecha), folioNum:String(s.id)}), texto, s.phone);
+  toast('✅ SIM pagada');
+  try{
+    const texto = `✅ Hola ${s.name}, tu ${s.type} ${s.company} de ${fmtMoney(s.amount)}${rec?` + recargo ${fmtMoney(rec)}`:''} quedó pagada. ¡Gracias! — ${settings.nombreNegocio||'Servicios Digitales'}`;
+    const kind = rec>0 ? 'bronce' : 'oro';
+    mostrarTicketPreview(dibujarTicketServicio(kind, {servicio:`${s.type} ${s.company}`, nombre:s.name, tel:s.phone||'', monto:Number(s.amount)||0, recargo:rec, recargoPct:10, fechaAplicacion:s.fecha, fechaLimite:fechaLimiteServicio(s.fecha), folioNum:String(s.id)}), texto, s.phone);
+  }catch(e){ /* el pago ya quedó registrado; solo falló el ticket */ }
 }
 function recordarSim(id){
   const s = simSales.find(x=>Number(x.id)===Number(id)); if(!s) return;
-  if(!s.phone){ toast('Esta venta no tiene número de WhatsApp guardado'); return; }
   const rec = recargoServicio(s.fecha, s.amount);
   const total = (Number(s.amount)||0) + rec;
   const kind = rec>0 ? 'rojo' : 'gris';
   const texto = `Hola ${s.name}! Te escribo de ${settings.nombreNegocio||'Servicios Digitales'} para recordarte que tu ${s.type} de ${s.company} por ${fmtMoney(s.amount)} sigue pendiente de pago.${rec?` Como ya pasaron más de 10 días, se le sumó un recargo del 10% (total ${fmtMoney(total)}).`:''} Cualquier duda con gusto te apoyo 🙌`;
-  compartirTicket(dibujarTicketServicio(kind, {servicio:`${s.type} ${s.company}`, nombre:s.name, tel:s.phone||'', monto:Number(s.amount)||0, recargo:rec, recargoPct:10, fechaAplicacion:s.fecha, fechaLimite:fechaLimiteServicio(s.fecha), folioNum:String(s.id)}), texto, s.phone);
+  if(!s.phone) toast('Esta venta no tiene número de WhatsApp: elige el ticket para enviarlo manualmente');
+  try{
+    mostrarTicketPreview(dibujarTicketServicio(kind, {servicio:`${s.type} ${s.company}`, nombre:s.name, tel:s.phone||'', monto:Number(s.amount)||0, recargo:rec, recargoPct:10, fechaAplicacion:s.fecha, fechaLimite:fechaLimiteServicio(s.fecha), folioNum:String(s.id)}), texto, s.phone);
+  }catch(e){ toast('No se pudo generar el ticket; intenta de nuevo'); }
 }
 function eliminarSim(id){ simSales = simSales.filter(x=>Number(x.id)!==Number(id)); persist(); renderAll(); }
 /* ---------------- Inventario ---------------- */
@@ -3073,7 +3149,7 @@ async function iniciarSync(){
 function clickById(id){ const el = $(id); if(el) el.click(); }
 function compartirTicketActual(){ compartirTicket(window.__tkCanvas, window.__tkTexto, window.__tkPhone); }
 function aplicarSyncPendiente(){ if(window.__syncPendiente){ aplicarDatosExternos(window.__syncPendiente, true); window.__syncPendiente = null; } closeModal(); toast('Archivo aplicado'); }
-const ACTIONS = { abrirSelectorTicket, actualizarServicioTicket, agregarStreamingCarrito, aplicarSyncPendiente, asignarCarrito, borrarTodo, cambiarOpacidadFondo, cargarFondo, cerrarCola, clickById, closeModal, closeSidebar, cobrarGestion, cobrarRecarga, cobrarSim, compartirTicketActual, completarGestion, confirmarBorrarTodo, confirmarEliminarCliente, confirmarEliminarPorPagar, crearArchivoSync, crearArchivoSyncVacio, descargarArchivoSync, elegirColorBanco, eliminarCliente, eliminarCuenta, eliminarGestion, eliminarInversion, eliminarMov, eliminarPorPagar, eliminarProd, eliminarRecarga, eliminarSim, eliminarTarjeta, enviarRecordatorioActual, exportarRespaldo, guardarCliente, guardarConfigNegocio, guardarCuenta, guardarGestion, guardarInversion, guardarMov, guardarOpciones, guardarPorPagar, guardarPreciosStream, guardarPreciosTramites, guardarProd, guardarRecarga, guardarSim, generarTicketSeleccionado, guardarTarjeta, importarRespaldo, iniciarColaRecordatorios, marcarPagado, openCardModal, openClientModal, openCuentaModal, openInvModal, openMovModal, openPagarModal, openPayModal, openProdModal, openRecargaModal, openSidebar, openSimModal, quitarCarrito, quitarFondo, recordarRecarga, recordarSim, recuperarDatosSync, registrarPago, renderReporte, revisarRecargo, saltarRecordatorio, setDashTheme, showView, sincronizarAhora, solicitarTramite, subirArchivoSync, ticketCliente, ticketRecordatorio, toggleEditarPreciosStream, toggleEditarPreciosTramites, toggleMode, toggleModeFromSwitch, vaciarCarrito, verClientesTarjeta, verHistorial, vincularArchivoSync };
+const ACTIONS = { abrirSelectorTicket, actualizarServicioTicket, agregarStreamingCarrito, aplicarSyncPendiente, asignarCarrito, borrarTodo, cambiarOpacidadFondo, cargarFondo, cerrarCola, clickById, closeModal, closeSidebar, cobrarGestion, cobrarRecarga, cobrarSim, compartirTicketActual, completarGestion, confirmarBorrarTodo, confirmarEliminarCliente, confirmarEliminarPorPagar, crearArchivoSync, crearArchivoSyncVacio, descargarArchivoSync, descargarTicketActual, elegirColorBanco, eliminarCliente, eliminarCuenta, eliminarGestion, eliminarInversion, eliminarMov, eliminarPorPagar, eliminarProd, eliminarRecarga, eliminarSim, eliminarTarjeta, enviarRecordatorioActual, exportarRespaldo, guardarCliente, guardarConfigNegocio, guardarCuenta, guardarGestion, guardarInversion, guardarMov, guardarOpciones, guardarPorPagar, guardarPreciosStream, guardarPreciosTramites, guardarProd, guardarRecarga, guardarSim, generarTicketSeleccionado, guardarTarjeta, importarRespaldo, iniciarColaRecordatorios, marcarPagado, openCardModal, openClientModal, openCuentaModal, openInvModal, openMovModal, openPagarModal, openPayModal, openProdModal, openRecargaModal, openSidebar, openSimModal, quitarCarrito, quitarFondo, recordarRecarga, recordarSim, recuperarDatosSync, registrarPago, renderReporte, revisarRecargo, saltarRecordatorio, setDashTheme, showView, sincronizarAhora, solicitarTramite, subirArchivoSync, ticketCliente, ticketRecordatorio, toggleEditarPreciosStream, toggleEditarPreciosTramites, toggleMode, toggleModeFromSwitch, vaciarCarrito, verClientesTarjeta, verHistorial, vincularArchivoSync };
 function runAction(el){
   const name = el.getAttribute('data-act') || el.getAttribute('data-chg') || el.getAttribute('data-inp');
   const fn = name && ACTIONS[name];
