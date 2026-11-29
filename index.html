@@ -777,6 +777,10 @@ function statusFor(c){
 }
 function serviceIcon(nombre){
   const n = String(nombre==null?'':nombre).toLowerCase();
+  if(/bocina|parlante|speaker|jbl|bose|subwoofer|soundbar/.test(n)) return '🔊';
+  if(/aud[ií]fono|auricular|headphone|airpods|earbuds/.test(n)) return '🎧';
+  if(/reloj|smartwatch|apple watch/.test(n)) return '⌚';
+  if(/tablet|ipad/.test(n)) return '📱';
   if(/tenis|zapato|calzado|nike|adidas|puma|jordan|sneaker/.test(n)) return '👟';
   if(/celular|iphone|tel[eé]fono|samsung|galaxy|xiaomi|redmi|motorola|huawei|pixel|smartphone/.test(n)) return '📱';
   if(/acta|curp|constancia|c[eé]dula|certificado|documento|rfc|sat|tr[aá]mite|imss|infonavit|afore|nss|pasaporte/.test(n)) return '📄';
@@ -1153,6 +1157,34 @@ function tkProductImg(x, nombre, cx, cy){
     x.beginPath(); x.arc(45, 60, 9, 0, Math.PI*2); x.strokeStyle = '#b3202c'; x.lineWidth = 2; x.stroke();
     x.beginPath(); x.arc(45, 60, 5, 0, Math.PI*2); x.lineWidth = 1; x.stroke();
     const chk = new Path2D('M41 60 L44 63 L49 57'); x.lineWidth = 1.5; x.lineCap = 'round'; x.stroke(chk);
+  } else if(/aud[ií]fono|auricular|headphone|airpods|earbuds/.test(n)){
+    x.translate(-36, -26); x.scale(72/92, 52/66);
+    x.beginPath(); x.arc(46, 54, 32, Math.PI, 0); x.strokeStyle = '#1a1e25'; x.lineWidth = 7; x.lineCap = 'round'; x.stroke();
+    x.beginPath(); x.roundRect(8, 46, 20, 20, 7); x.fillStyle = '#1a1e25'; x.fill(); x.strokeStyle = '#b6bcc6'; x.lineWidth = 1.5; x.stroke();
+    x.beginPath(); x.roundRect(64, 46, 20, 20, 7); x.fillStyle = '#1a1e25'; x.fill(); x.strokeStyle = '#b6bcc6'; x.lineWidth = 1.5; x.stroke();
+    x.beginPath(); x.roundRect(12, 50, 12, 12, 5); x.fillStyle = '#2a4f8a'; x.fill();
+    x.beginPath(); x.roundRect(68, 50, 12, 12, 5); x.fillStyle = '#2a4f8a'; x.fill();
+  } else if(/reloj|smartwatch|apple watch/.test(n)){
+    x.translate(-26, -40); x.scale(52/62, 80/92);
+    x.beginPath(); x.roundRect(23, 2, 16, 20, 5); x.fillStyle = '#1a1e25'; x.fill();
+    x.beginPath(); x.roundRect(23, 70, 16, 20, 5); x.fillStyle = '#1a1e25'; x.fill();
+    x.beginPath(); x.roundRect(8, 16, 46, 60, 12); x.fillStyle = '#12151b'; x.fill(); x.strokeStyle = '#b6bcc6'; x.lineWidth = 1.5; x.stroke();
+    x.beginPath(); x.roundRect(13, 21, 36, 50, 8); x.fillStyle = '#2a4f8a'; x.fill();
+    x.beginPath(); x.moveTo(31, 46); x.lineTo(31, 32); x.moveTo(31, 46); x.lineTo(40, 50); x.strokeStyle = '#f5efe6'; x.lineWidth = 2.5; x.lineCap = 'round'; x.stroke();
+    x.beginPath(); x.arc(31, 46, 2.5, 0, Math.PI*2); x.fillStyle = '#f5efe6'; x.fill();
+  } else if(/tablet|ipad/.test(n)){
+    x.translate(-35, -26); x.scale(70/92, 52/66);
+    x.beginPath(); x.roundRect(4, 4, 84, 52, 6); x.fillStyle = '#12151b'; x.fill(); x.strokeStyle = '#b6bcc6'; x.lineWidth = 1.5; x.stroke();
+    x.beginPath(); x.roundRect(10, 10, 64, 40, 3); x.fillStyle = '#2a4f8a'; x.fill();
+    x.beginPath(); x.arc(80, 30, 2.5, 0, Math.PI*2); x.fillStyle = '#8d939c'; x.fill();
+  } else if(/bocina|parlante|speaker|jbl|bose|subwoofer|soundbar|audio/.test(n)){
+    x.translate(-26, -40); x.scale(52/62, 80/92);
+    x.beginPath(); x.roundRect(6, 4, 50, 84, 9); x.fillStyle = '#1a1e25'; x.fill(); x.strokeStyle = '#b6bcc6'; x.lineWidth = 1.5; x.stroke();
+    x.beginPath(); x.arc(31, 24, 10, 0, Math.PI*2); x.fillStyle = '#2b3340'; x.fill(); x.strokeStyle = '#7b828d'; x.lineWidth = 1; x.stroke();
+    x.beginPath(); x.arc(31, 24, 4, 0, Math.PI*2); x.fillStyle = '#0a0d12'; x.fill();
+    x.beginPath(); x.arc(31, 62, 18, 0, Math.PI*2); x.fillStyle = '#2b3340'; x.fill(); x.strokeStyle = '#7b828d'; x.lineWidth = 1; x.stroke();
+    x.beginPath(); x.arc(31, 62, 11, 0, Math.PI*2); x.fillStyle = '#0a0d12'; x.fill();
+    x.beginPath(); x.arc(31, 62, 4.5, 0, Math.PI*2); x.fillStyle = '#3b4048'; x.fill();
   } else if(/netflix|disney|prime|max|vix|paramount|magis|telelatino|apple tv|streaming|spotify|deezer/.test(n)){
     x.translate(-35, -26); x.scale(70/92, 52/66);
     x.beginPath(); x.roundRect(6, 8, 80, 50, 8); x.fillStyle = '#1a1e25'; x.fill(); x.strokeStyle = '#b6bcc6'; x.lineWidth = 1.5; x.stroke();
