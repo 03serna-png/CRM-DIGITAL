@@ -23,11 +23,12 @@
     --shadow:0 6px 24px rgba(0,0,0,.45);
     color-scheme: dark;
   }
-  body[data-dash-theme="verde"]{ --brand:#17a34a; --brand2:#35e36f; }
-  body[data-dash-theme="azul"]{ --brand:#2b7cf0; --brand2:#3d9bff; }
-  body[data-dash-theme="naranja"]{ --brand:#e05e00; --brand2:#ff8a2a; }
-  body[data-dash-theme="morado"]{ --brand:#8b3df0; --brand2:#c460ff; }
-  body[data-dash-theme="rosa"]{ --brand:#d6337f; --brand2:#ff6fae; }
+  body[data-dash-theme="verde"]{ --brand:#14b866; --brand2:#4dff8f; }
+  body[data-dash-theme="azul"]{ --brand:#1f7dff; --brand2:#4dabff; }
+  body[data-dash-theme="naranja"]{ --brand:#f96d00; --brand2:#ffa14d; }
+  body[data-dash-theme="morado"]{ --brand:#9b30ff; --brand2:#cf7dff; }
+  body[data-dash-theme="rosa"]{ --brand:#e8358f; --brand2:#ff7ec2; }
+  body[data-dash-theme="rojo"]{ --brand:#f02828; --brand2:#ff8080; }
   body{
     margin:0; font-family:"Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
     background:var(--bg); color:var(--text); font-size:15px; line-height:1.45;
@@ -71,6 +72,10 @@
   .searchbox input{ flex:1; border:0; background:none; color:var(--text); font-size:14.5px; outline:none; font-family:inherit; }
   .icon-btn{ background:var(--surface2); border:1px solid var(--border); border-radius:10px; font-size:17px;
     padding:4px 11px; cursor:pointer; color:var(--text); }
+  /* Selector de color del tema: un solo cuadrito junto al botón claro/oscuro */
+  .theme-select{ background:var(--surface2); border:1px solid var(--border); border-radius:10px;
+    color:var(--text); font-size:13.5px; font-weight:700; padding:4px 6px; cursor:pointer;
+    font-family:inherit; max-width:118px; }
   .content{ padding:20px 18px 90px; max-width:1180px; width:100%; margin:0 auto; }
   .recovery-banner{ display:flex; gap:14px; align-items:center; justify-content:space-between; flex-wrap:wrap;
     background:linear-gradient(135deg,#b45309,#f59e0b); color:#fff; border-radius:14px; padding:14px 16px; margin-bottom:16px;
@@ -104,12 +109,6 @@
   .hero-btn{ border-radius:10px; padding:9px 16px; font-weight:700; cursor:pointer; font-size:14.5px; font-family:inherit; }
   .hero-btn.solid{ background:#171310; color:var(--brand2); border:0; }
   .hero-btn.ghost{ background:rgba(255,255,255,.14); color:#fff; border:1px solid rgba(255,255,255,.55); }
-  .theme-picker{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 16px; }
-  .theme-picker-label{ font-weight:700; color:var(--muted); font-size:13.5px; }
-  .theme-swatch{ width:30px; height:30px; min-height:30px; border-radius:50%; border:3px solid transparent; cursor:pointer; padding:0; }
-  .theme-swatch.active{ border-color:var(--text); }
-  .theme-swatch-name{ font-size:13px; color:var(--muted); }
-  .theme-opt{ display:inline-flex; align-items:center; gap:7px; margin-right:8px; }
   .stats-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin-bottom:16px; }
   .stat-card{ background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; box-shadow:var(--shadow); }
   .stat-top{ display:flex; justify-content:space-between; align-items:center; color:var(--muted); font-size:13.5px; font-weight:600; }
@@ -143,6 +142,14 @@
   .qa-ic{ width:32px; height:32px; border-radius:9px; display:flex; align-items:center; justify-content:center;
     background:linear-gradient(135deg,var(--brand),var(--brand2)); color:#fff; font-size:16px; }
   .card{ background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; box-shadow:var(--shadow); margin-bottom:16px; }
+  /* Borde neón en color del tema (vista previa 2026-12-06, sin subir a GitHub aún):
+     el brillo sigue a --brand, así que cambia con el color del tema (azul,
+     verde, morado, naranja, rosa). Sin color-mix el navegador ignora estas
+     líneas y queda el borde normal. */
+  .card, .stat-card, .qa-btn{
+    border:2px solid color-mix(in srgb, var(--brand) 85%, var(--border));
+    box-shadow:var(--shadow), 0 0 22px color-mix(in srgb, var(--brand) 55%, transparent), 0 0 5px color-mix(in srgb, var(--brand) 80%, transparent);
+  }
   .card h3{ margin:0 0 12px; font-size:17px; }
   .urgent-card{ border:2px solid var(--danger); }
   .urgent-card h3{ color:var(--danger); }
@@ -212,6 +219,11 @@
   .stream-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(255px,1fr)); gap:12px; }
   .stream-card{ display:flex; align-items:center; gap:12px; background:var(--surface); border:1px solid var(--border);
     border-radius:14px; padding:14px; box-shadow:var(--shadow); }
+  /* Neón también en tarjetas de streaming (mismo color del tema) */
+  .stream-card{
+    border:2px solid color-mix(in srgb, var(--brand) 85%, var(--border));
+    box-shadow:var(--shadow), 0 0 22px color-mix(in srgb, var(--brand) 55%, transparent), 0 0 5px color-mix(in srgb, var(--brand) 80%, transparent);
+  }
   .stream-logo{ width:46px; height:46px; border-radius:12px; color:#fff; font-weight:800; display:flex;
     align-items:center; justify-content:center; font-size:16px; flex:0 0 46px; }
   .stream-info{ flex:1; min-width:0; }
@@ -270,6 +282,9 @@
     table.stack thead{ display:none; }
     table.stack, table.stack tbody, table.stack tr, table.stack td{ display:block; width:100%; }
     table.stack tr{ border:1px solid var(--border); border-radius:12px; padding:8px 12px; margin-bottom:10px; }
+    /* Neón en las tarjetas apiladas del celular (la sombra no pinta bien en
+       <tr>, por eso aquí solo el borde de 2px en color del tema) */
+    table.stack tr{ border:2px solid color-mix(in srgb, var(--brand) 80%, var(--border)); }
     table.stack td{ border:0; padding:5px 0; display:flex; justify-content:space-between; gap:12px; align-items:center; text-align:right; }
     table.stack td::before{ content:attr(data-th); color:var(--muted); font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; text-align:left; }
     table.stack td[colspan]{ display:block; text-align:center; }
@@ -295,6 +310,7 @@
       <button class="hamburger" data-act="openSidebar" aria-label="Abrir menú">☰</button>
       <div class="searchbox"><span>🔎</span><input id="globalSearch" placeholder="Buscar clientes, trámites, servicios..." /></div>
       <button class="icon-btn" data-act="toggleMode" id="modeBtn" title="Tema claro / oscuro">🌙</button>
+      <select id="dashThemeSelect" class="theme-select" title="Color del tema" aria-label="Color del tema"></select>
     </div>
     <div class="content" id="content">
       <div class="recovery-banner" id="recoveryBanner" hidden>
@@ -315,9 +331,6 @@
             <button class="hero-btn solid" data-act="openClientModal">＋ Nuevo cliente</button>
             <button class="hero-btn ghost" data-act="showView" data-a1="clientes">Ver clientes</button>
           </div>
-        </div>
-        <div class="theme-picker" id="themePicker">
-          <span class="theme-picker-label">Tema:</span>
         </div>
         <div class="stats-grid">
           <div class="stat-card"><div class="stat-top"><span>Clientes activos</span><span class="stat-ic">👥</span></div><div class="stat-value" id="statClientes">0</div><div class="stat-delta">al día de hoy</div></div>
@@ -487,7 +500,6 @@
         </div>
         <div class="card">
           <h3>Apariencia</h3>
-          <div class="theme-picker" id="themePicker2" style="margin-bottom:6px"><span class="theme-picker-label">Color del tema:</span></div>
           <div class="switchrow"><div class="grow">Modo oscuro<small>Tema oscuro en toda la app</small></div><input type="checkbox" id="cfgDarkTheme" data-chg="toggleModeFromSwitch" /></div>
           <div class="field mt"><label>Fondo de la app (imagen, opcional)</label><input type="file" id="bgImageInput" accept="image/*" data-chg="cargarFondo" data-arg="files" /></div>
           <div class="field"><label>Opacidad del fondo: <span id="bgOpacidadVal">15</span>%</label><input type="range" id="bgOpacidad" min="0" max="60" step="1" data-inp="cambiarOpacidadFondo" data-arg="value" /></div>
@@ -692,21 +704,25 @@ const nextId = arr => arr.reduce((m,x)=>Math.max(m, Number(x.id)||0), 0) + 1;
 
 /* ---------------- Temas ---------------- */
 const DASH_THEMES = [
-  {id:'verde', label:'Verde', c1:'#17a34a', c2:'#35e36f'},
-  {id:'azul', label:'Azul', c1:'#2b7cf0', c2:'#3d9bff'},
-  {id:'naranja', label:'Naranja', c1:'#e05e00', c2:'#ff8a2a'},
-  {id:'morado', label:'Morado', c1:'#8b3df0', c2:'#c460ff'},
-  {id:'rosa', label:'Rosa', c1:'#d6337f', c2:'#ff6fae'}
+  {id:'verde', label:'Verde', c1:'#14b866', c2:'#4dff8f'},
+  {id:'azul', label:'Azul', c1:'#1f7dff', c2:'#4dabff'},
+  {id:'naranja', label:'Naranja', c1:'#f96d00', c2:'#ffa14d'},
+  {id:'morado', label:'Morado', c1:'#9b30ff', c2:'#cf7dff'},
+  {id:'rosa', label:'Rosa', c1:'#e8358f', c2:'#ff7ec2'},
+  {id:'rojo', label:'Rojo', c1:'#f02828', c2:'#ff8080'}
 ];
+/* Todos los temas en un solo cuadrito (select en la barra superior, junto
+   al botón claro/oscuro). Antes eran bolitas debajo de la tarjeta principal
+   y en Configuración; se quitaron para limpiar el Panel. */
 function renderThemePickers(){
-  const html = DASH_THEMES.map(t=>`<span class="theme-opt"><button class="theme-swatch" data-t="${t.id}" title="${t.label}" aria-label="Tema ${t.label}" style="background:linear-gradient(135deg,${t.c1},${t.c2})" data-act="setDashTheme" data-a1="${t.id}"></button><span class="theme-swatch-name">${t.label}</span></span>`).join('');
-  $('themePicker').innerHTML = '<span class="theme-picker-label">Tema:</span>' + html;
-  $('themePicker2').innerHTML = '<span class="theme-picker-label">Color del tema:</span>' + html;
+  const sel = $('dashThemeSelect');
+  sel.innerHTML = DASH_THEMES.map(t=>`<option value="${t.id}">${t.label}</option>`).join('');
+  sel.addEventListener('change', ()=>setDashTheme(sel.value));
   applyDashTheme(store.get('crm_dash_theme')||'naranja');
 }
 function applyDashTheme(theme){
   document.body.setAttribute('data-dash-theme', theme);
-  document.querySelectorAll('.theme-swatch').forEach(sw=>sw.classList.toggle('active', sw.dataset.t===theme));
+  const sel = $('dashThemeSelect'); if(sel) sel.value = theme;
 }
 function setDashTheme(theme){ applyDashTheme(theme); store.set('crm_dash_theme', theme); }
 function applyMode(mode){
