@@ -72,10 +72,19 @@
   .searchbox input{ flex:1; border:0; background:none; color:var(--text); font-size:14.5px; outline:none; font-family:inherit; }
   .icon-btn{ background:var(--surface2); border:1px solid var(--border); border-radius:10px; font-size:17px;
     padding:4px 11px; cursor:pointer; color:var(--text); }
-  /* Selector de color del tema: un solo cuadrito junto al botón claro/oscuro */
-  .theme-select{ background:var(--surface2); border:1px solid var(--border); border-radius:10px;
-    color:var(--text); font-size:13.5px; font-weight:700; padding:4px 6px; cursor:pointer;
-    font-family:inherit; max-width:118px; }
+  /* Menú de colores del tema: se abre desde el botón 🎨 de la barra superior */
+  .theme-menu{ position:absolute; right:10px; top:calc(100% + 6px); z-index:60;
+    background:var(--surface); border:1px solid var(--border); border-radius:14px;
+    box-shadow:var(--shadow), 0 0 16px color-mix(in srgb, var(--brand) 35%, transparent);
+    padding:6px; min-width:170px; }
+  .theme-menu[hidden]{ display:none; }
+  .theme-menu-item{ display:flex; align-items:center; gap:10px; width:100%; background:none;
+    border:0; border-radius:10px; padding:9px 10px; cursor:pointer; color:var(--text);
+    font-size:14.5px; font-family:inherit; text-align:left; }
+  .theme-menu-item:hover{ background:var(--surface2); }
+  .theme-menu-item.active{ background:var(--surface2); font-weight:800; }
+  .theme-menu-item.active::after{ content:'✓'; margin-left:auto; color:var(--brand); font-weight:800; }
+  .theme-dot{ width:22px; height:22px; border-radius:50%; flex:0 0 22px; }
   .content{ padding:20px 18px 90px; max-width:1180px; width:100%; margin:0 auto; }
   .recovery-banner{ display:flex; gap:14px; align-items:center; justify-content:space-between; flex-wrap:wrap;
     background:linear-gradient(135deg,#b45309,#f59e0b); color:#fff; border-radius:14px; padding:14px 16px; margin-bottom:16px;
@@ -310,7 +319,8 @@
       <button class="hamburger" data-act="openSidebar" aria-label="Abrir menú">☰</button>
       <div class="searchbox"><span>🔎</span><input id="globalSearch" placeholder="Buscar clientes, trámites, servicios..." /></div>
       <button class="icon-btn" data-act="toggleMode" id="modeBtn" title="Tema claro / oscuro">🌙</button>
-      <select id="dashThemeSelect" class="theme-select" title="Color del tema" aria-label="Color del tema"></select>
+      <button class="icon-btn" id="themeBtn" data-act="toggleThemeMenu" title="Color del tema">🎨</button>
+      <div class="theme-menu" id="themeMenu" hidden></div>
     </div>
     <div class="content" id="content">
       <div class="recovery-banner" id="recoveryBanner" hidden>
@@ -711,20 +721,24 @@ const DASH_THEMES = [
   {id:'rosa', label:'Rosa', c1:'#e8358f', c2:'#ff7ec2'},
   {id:'rojo', label:'Rojo', c1:'#f02828', c2:'#ff8080'}
 ];
-/* Todos los temas en un solo cuadrito (select en la barra superior, junto
-   al botón claro/oscuro). Antes eran bolitas debajo de la tarjeta principal
-   y en Configuración; se quitaron para limpiar el Panel. */
+/* El color del tema vive en un solo botón 🎨 en la barra superior, del mismo
+   tamaño que el de claro/oscuro. Al tocarlo se abre el menú con los 6 colores. */
 function renderThemePickers(){
-  const sel = $('dashThemeSelect');
-  sel.innerHTML = DASH_THEMES.map(t=>`<option value="${t.id}">${t.label}</option>`).join('');
-  sel.addEventListener('change', ()=>setDashTheme(sel.value));
+  const menu = $('themeMenu');
+  menu.innerHTML = DASH_THEMES.map(t=>`<button class="theme-menu-item" data-t="${t.id}" data-act="setDashTheme" data-a1="${t.id}"><span class="theme-dot" style="background:linear-gradient(135deg,${t.c1},${t.c2})"></span>${t.label}</button>`).join('');
+  document.addEventListener('click', e=>{
+    const m = $('themeMenu'); if(!m || m.hidden) return;
+    if(e.target.closest('#themeMenu') || e.target.closest('#themeBtn')) return;
+    m.hidden = true;
+  });
   applyDashTheme(store.get('crm_dash_theme')||'naranja');
 }
 function applyDashTheme(theme){
   document.body.setAttribute('data-dash-theme', theme);
-  const sel = $('dashThemeSelect'); if(sel) sel.value = theme;
+  document.querySelectorAll('.theme-menu-item').forEach(b=>b.classList.toggle('active', b.dataset.t===theme));
 }
-function setDashTheme(theme){ applyDashTheme(theme); store.set('crm_dash_theme', theme); }
+function toggleThemeMenu(){ const m = $('themeMenu'); if(m) m.hidden = !m.hidden; }
+function setDashTheme(theme){ applyDashTheme(theme); store.set('crm_dash_theme', theme); const m = $('themeMenu'); if(m) m.hidden = true; }
 function applyMode(mode){
   document.body.setAttribute('data-mode', mode);
   $('modeBtn').textContent = mode==='dark' ? '☀️' : '🌙';
@@ -3535,7 +3549,7 @@ async function iniciarSync(){
 function clickById(id){ const el = $(id); if(el) el.click(); }
 function compartirTicketActual(){ compartirTicket(window.__tkCanvas, window.__tkTexto, window.__tkPhone); }
 function aplicarSyncPendiente(){ if(window.__syncPendiente){ aplicarDatosExternos(window.__syncPendiente, true); window.__syncPendiente = null; } closeModal(); toast('Archivo aplicado'); }
-const ACTIONS = { abrirSelectorTicket, actualizarServicioTicket, agregarStreamingCarrito, aplicarSyncPendiente, asignarCarrito, borrarTodo, cambiarOpacidadFondo, cargarFondo, cerrarCola, clickById, closeModal, closeSidebar, cobrarGestion, cobrarRecarga, cobrarSim, compartirTicketActual, completarGestion, confirmarBorrarTodo, confirmarEliminarCliente, confirmarEliminarPorPagar, confirmarEliminarPrestamo, confirmarEliminarAbono, crearArchivoSync, crearArchivoSyncVacio, descargarArchivoSync, descargarTicketActual, elegirColorBanco, eliminarCliente, eliminarCuenta, eliminarGestion, eliminarInversion, eliminarMov, eliminarPorPagar, eliminarPrestamo, eliminarAbono, eliminarProd, eliminarRecarga, eliminarSim, eliminarTarjeta, enviarRecordatorioActual, exportarRespaldo, guardarCliente, guardarConfigNegocio, guardarCuenta, guardarGestion, guardarInversion, guardarMov, guardarOpciones, guardarPorPagar, guardarPrestamo, guardarAbono, ticketPrestamo, guardarPreciosStream, guardarPreciosTramites, guardarProd, guardarRecarga, guardarSim, generarTicketSeleccionado, guardarTarjeta, importarRespaldo, iniciarColaRecordatorios, marcarPagado, openCardModal, openClientModal, openCuentaModal, openInvModal, openMovModal, openPagarModal, openPrestamoModal, openAbonoModal, openPayModal, openProdModal, openRecargaModal, openSidebar, openSimModal, quitarCarrito, quitarFondo, recordarRecarga, recordarSim, recuperarDatosSync, registrarPago, renderReporte, revisarRecargo, saltarRecordatorio, setDashTheme, showView, sincronizarAhora, solicitarTramite, subirArchivoSync, ticketCliente, ticketRecordatorio, toggleEditarPreciosStream, toggleEditarPreciosTramites, toggleMode, toggleModeFromSwitch, vaciarCarrito, verClientesTarjeta, verHistorial, verAbonos, vincularArchivoSync };
+const ACTIONS = { abrirSelectorTicket, actualizarServicioTicket, agregarStreamingCarrito, aplicarSyncPendiente, asignarCarrito, borrarTodo, cambiarOpacidadFondo, cargarFondo, cerrarCola, clickById, closeModal, closeSidebar, cobrarGestion, cobrarRecarga, cobrarSim, compartirTicketActual, completarGestion, confirmarBorrarTodo, confirmarEliminarCliente, confirmarEliminarPorPagar, confirmarEliminarPrestamo, confirmarEliminarAbono, crearArchivoSync, crearArchivoSyncVacio, descargarArchivoSync, descargarTicketActual, elegirColorBanco, eliminarCliente, eliminarCuenta, eliminarGestion, eliminarInversion, eliminarMov, eliminarPorPagar, eliminarPrestamo, eliminarAbono, eliminarProd, eliminarRecarga, eliminarSim, eliminarTarjeta, enviarRecordatorioActual, exportarRespaldo, guardarCliente, guardarConfigNegocio, guardarCuenta, guardarGestion, guardarInversion, guardarMov, guardarOpciones, guardarPorPagar, guardarPrestamo, guardarAbono, ticketPrestamo, guardarPreciosStream, guardarPreciosTramites, guardarProd, guardarRecarga, guardarSim, generarTicketSeleccionado, guardarTarjeta, importarRespaldo, iniciarColaRecordatorios, marcarPagado, openCardModal, openClientModal, openCuentaModal, openInvModal, openMovModal, openPagarModal, openPrestamoModal, openAbonoModal, openPayModal, openProdModal, openRecargaModal, openSidebar, openSimModal, quitarCarrito, quitarFondo, recordarRecarga, recordarSim, recuperarDatosSync, registrarPago, renderReporte, revisarRecargo, saltarRecordatorio, setDashTheme, showView, sincronizarAhora, solicitarTramite, subirArchivoSync, ticketCliente, ticketRecordatorio, toggleEditarPreciosStream, toggleEditarPreciosTramites, toggleMode, toggleModeFromSwitch, toggleThemeMenu, vaciarCarrito, verClientesTarjeta, verHistorial, verAbonos, vincularArchivoSync };
 function runAction(el){
   const name = el.getAttribute('data-act') || el.getAttribute('data-chg') || el.getAttribute('data-inp');
   const fn = name && ACTIONS[name];
