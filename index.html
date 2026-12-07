@@ -533,9 +533,11 @@
             <button class="btn-primary" data-act="vincularArchivoSync">📁 Vincular archivo de sincronización</button>
             <button class="btn-ghost" data-act="crearArchivoSync">✨ Crear archivo nuevo</button>
             <button class="btn-ghost" data-act="sincronizarAhora">🔄 Sincronizar ahora</button>
+            <button class="btn-ghost" data-act="recuperarDelEspejoManual">🛟 Recuperar copia de seguridad</button>
           </div>
           <p class="small muted mt"><b>Primera vez (en la PC, con Edge, Brave o Chrome):</b> pica «Crear archivo nuevo» y guárdalo <b>dentro de tu carpeta de OneDrive</b> (o Drive/iCloud) con el nombre <b>sincronizacion-crm.json</b>. Desde ahí, cada cambio que hagas se escribe solo en ese archivo y OneDrive lo lleva a tus demás equipos.</p>
           <p class="small muted"><b>En el otro equipo (PC o celular):</b> abre esta misma app, entra aquí y pica «Vincular archivo de sincronización», eligiendo ese mismo archivo de tu nube. Si los datos de la nube son más nuevos, la app los trae; si los tuyos son más nuevos, los sube. Nunca pisa datos más nuevos con datos viejos.</p>
+          <p class="small muted"><b>¿Se te borró algo al sincronizar?</b> Esta app guarda sola una copia de seguridad en cada equipo. Pica «Recuperar copia de seguridad» en el equipo donde agregaste lo perdido y, si la copia trae más datos que los de aquí, te la restaura.</p>
           <p class="small muted"><b>Si tu celular no deja vincular el archivo</b> (algunos visores lo bloquean), usa estos dos botones: descargas el archivo de sincronización, lo guardas en tu nube, y en el otro equipo lo subes aquí. Es el mismo archivo.</p>
           <div class="flexrow">
             <button class="btn-ghost" data-act="descargarArchivoSync">⬇️ Descargar archivo de sincronización</button>
@@ -3266,7 +3268,7 @@ function pintarEstadoSync(){
   }
   if(detalle){
     detalle.textContent = syncHandle
-      ? 'Este equipo está vinculado a tu archivo en la nube. Los cambios se escriben solos en ese archivo.' + (cuando ? ' Última sincronización: ' + cuando + '.' : '')
+      ? 'Este equipo está vinculado a tu archivo en la nube. Los cambios se escriben solos en ese archivo.' + (cuando ? ' Última sincronización: ' + cuando + '.' : '') + (syncMeta.syncError ? ' ' + syncMeta.syncError : '')
       : (cuando ? 'Última sincronización por archivo: ' + cuando + '. En este equipo vincula el archivo para que sea automático.' : 'Todavía no hay archivo de sincronización vinculado en este equipo.');
   }
   if(pie){
@@ -3315,6 +3317,36 @@ async function recuperarDatosSync(){
   await leerArchivoSync(true);
   if(pesoLocal()>0){ mostrarAvisoRecuperacion(false); toast('Datos recuperados 🎉'); }
 }
+/* Recuperación manual de la copia espejo (IndexedDB): la app guarda una
+   copia completa en cada equipo con cada guardado. Si un sincronizar borró
+   algo (2026-12-06), la copia de ese equipo todavía puede traerlo, porque
+   aplicar datos externos no refresca el espejo. Solo se restaura si la
+   copia trae MÁS registros que este equipo, y se marca como la más nueva
+   para que también suba al archivo de la nube. */
+async function recuperarDelEspejoManual(){
+  try{
+    const txt = await idbSyncGet('datosEspejo');
+    if(!txt){ toast('No hay copia de seguridad en este equipo'); return; }
+    const data = JSON.parse(txt);
+    const pesoEspejo = pesoDatos(data);
+    const pesoAqui = pesoLocal();
+    if(pesoEspejo <= 0){ toast('La copia de seguridad está vacía'); return; }
+    if(pesoEspejo <= pesoAqui){ toast('La copia de seguridad no trae más datos que los de aquí (' + pesoEspejo + ' registros)'); return; }
+    window.__espejoPendiente = data;
+    openModal(`<h3>🛟 Copia de seguridad encontrada</h3><p>En este equipo hay una copia con <b>${pesoEspejo} registros</b>, y aquí tienes <b>${pesoAqui}</b>. Puede traer lo que se perdió al sincronizar.</p>
+      <div class="modal-actions"><button class="btn-ghost" data-act="closeModal">Cancelar</button>
+      <button class="btn-primary" data-act="aplicarEspejoPendiente">Restaurar copia</button></div>`);
+  }catch(e){ toast('No se pudo leer la copia de seguridad'); }
+}
+async function aplicarEspejoPendiente(){
+  const data = window.__espejoPendiente; window.__espejoPendiente = null;
+  if(data){
+    if(data.__sync) data.__sync.updatedAt = Date.now();
+    aplicarDatosExternos(data, true);
+    programarEscrituraSync();
+  }
+  closeModal(); toast('Copia restaurada 🎉');
+}
 async function permisoArchivo(modo, pedir){
   if(!syncHandle || !syncHandle.queryPermission) return true;
   const opts = {mode: modo || 'readwrite'};
@@ -3326,6 +3358,16 @@ async function permisoArchivo(modo, pedir){
     if(pedir && await syncHandle.requestPermission(opts) === 'granted') return true;
   }catch(e){ return false; }
   return false;
+}
+async function conservarLocalSync(){ closeModal(); window.__syncPendiente = null; await escribirArchivoSync(); toast('Se conservaron los datos de este equipo ☁️'); }
+/* Si la escritura en OneDrive falla, que se VEA: antes fallaba en silencio y
+   el usuario creía que sí sincronizaba. El aviso se repite como mucho una
+   vez por minuto para no spamear en cada guardado. */
+let syncUltimoAvisoFallo = 0;
+function avisarFalloSync(msg){
+  syncMeta.syncError = msg; guardarSyncMeta(); pintarEstadoSync();
+  const ahora = Date.now();
+  if(ahora - syncUltimoAvisoFallo > 60000){ syncUltimoAvisoFallo = ahora; try{ toast(msg); }catch(e){} }
 }
 async function escribirArchivoSync(){
   if(!syncHandle || aplicandoRemoto) return;
@@ -3344,7 +3386,7 @@ async function escribirArchivoSync(){
   syncEscribiendo = true;
   let writable = null;
   try{
-    if(!await permisoArchivo('readwrite', false)) { pintarEstadoSync(); return; }
+    if(!await permisoArchivo('readwrite', false)) { avisarFalloSync('⚠️ No se pudo escribir en tu archivo de OneDrive: revisa el permiso del archivo en Configuración'); return; }
     if(pesoLocal()===0){
       /* Este equipo abrió sin datos: antes de escribir, mirar el archivo.
          Si el archivo SÍ trae datos, se traen aquí en vez de pisarlo con un
@@ -3364,6 +3406,7 @@ async function escribirArchivoSync(){
     await conTimeout(writable.close(), SYNC_TIMEOUT_MS, 'escribir archivo');
     writable = null;
     syncUltimaEscritura = Date.now();
+    if(syncMeta.syncError){ syncMeta.syncError = ''; }
     syncMeta.lastSyncAt = new Date().toISOString();
     guardarSyncMeta();
     try{ const f = await conTimeout(syncHandle.getFile(), SYNC_TIMEOUT_MS, 'leer archivo'); ultimoSyncLeido = f.lastModified; }catch(e){}
@@ -3372,6 +3415,7 @@ async function escribirArchivoSync(){
     /* Timeout o visor bloqueó la escritura: se suelta el stream y se
        reintentará en el próximo guardado; el usuario puede usar
        Descargar/Subir. Nunca se queda colgado. */
+    avisarFalloSync('⚠️ No se pudo escribir en tu archivo de OneDrive, se reintentará al guardar');
     try{ if(writable) writable.abort(); }catch(e2){}
   }finally{
     syncEscribiendo = false;
@@ -3400,6 +3444,17 @@ async function leerArchivoSync(avisar){
     const data = JSON.parse(texto);
     const remoto = (data.__sync && data.__sync.updatedAt) || 0;
     if(remoto > (syncMeta.updatedAt||0)){
+      if(pesoDatos(data) < pesoLocal()){
+        /* El archivo trae MENOS datos que este equipo aunque su marca sea más
+           nueva (el otro equipo escribió un estado viejo encima). No se aplica
+           en silencio: se avisa y el usuario decide. Sin esto, un servicio
+           recién agregado se borraba al sincronizar (2026-12-06). */
+        window.__syncPendiente = data;
+        openModal(`<h3>⚠️ Ese archivo borraría tus datos</h3><p>El archivo de tu nube trae <b>menos datos</b> que los de este equipo, aunque su fecha sea más nueva. Si lo aplicas, pierdes lo que agregaste aquí.</p>
+          <div class="modal-actions"><button class="btn-ghost" data-act="conservarLocalSync">Conservar los de aquí</button>
+          <button class="btn-danger-ghost" data-act="aplicarSyncPendiente">Aplicar de todos modos</button></div>`);
+        return;
+      }
       aplicarDatosExternos(data);
       if(avisar) toast('Datos actualizados desde tu nube ☁️');
     } else if((syncMeta.updatedAt||0) > remoto){
@@ -3549,7 +3604,7 @@ async function iniciarSync(){
 function clickById(id){ const el = $(id); if(el) el.click(); }
 function compartirTicketActual(){ compartirTicket(window.__tkCanvas, window.__tkTexto, window.__tkPhone); }
 function aplicarSyncPendiente(){ if(window.__syncPendiente){ aplicarDatosExternos(window.__syncPendiente, true); window.__syncPendiente = null; } closeModal(); toast('Archivo aplicado'); }
-const ACTIONS = { abrirSelectorTicket, actualizarServicioTicket, agregarStreamingCarrito, aplicarSyncPendiente, asignarCarrito, borrarTodo, cambiarOpacidadFondo, cargarFondo, cerrarCola, clickById, closeModal, closeSidebar, cobrarGestion, cobrarRecarga, cobrarSim, compartirTicketActual, completarGestion, confirmarBorrarTodo, confirmarEliminarCliente, confirmarEliminarPorPagar, confirmarEliminarPrestamo, confirmarEliminarAbono, crearArchivoSync, crearArchivoSyncVacio, descargarArchivoSync, descargarTicketActual, elegirColorBanco, eliminarCliente, eliminarCuenta, eliminarGestion, eliminarInversion, eliminarMov, eliminarPorPagar, eliminarPrestamo, eliminarAbono, eliminarProd, eliminarRecarga, eliminarSim, eliminarTarjeta, enviarRecordatorioActual, exportarRespaldo, guardarCliente, guardarConfigNegocio, guardarCuenta, guardarGestion, guardarInversion, guardarMov, guardarOpciones, guardarPorPagar, guardarPrestamo, guardarAbono, ticketPrestamo, guardarPreciosStream, guardarPreciosTramites, guardarProd, guardarRecarga, guardarSim, generarTicketSeleccionado, guardarTarjeta, importarRespaldo, iniciarColaRecordatorios, marcarPagado, openCardModal, openClientModal, openCuentaModal, openInvModal, openMovModal, openPagarModal, openPrestamoModal, openAbonoModal, openPayModal, openProdModal, openRecargaModal, openSidebar, openSimModal, quitarCarrito, quitarFondo, recordarRecarga, recordarSim, recuperarDatosSync, registrarPago, renderReporte, revisarRecargo, saltarRecordatorio, setDashTheme, showView, sincronizarAhora, solicitarTramite, subirArchivoSync, ticketCliente, ticketRecordatorio, toggleEditarPreciosStream, toggleEditarPreciosTramites, toggleMode, toggleModeFromSwitch, toggleThemeMenu, vaciarCarrito, verClientesTarjeta, verHistorial, verAbonos, vincularArchivoSync };
+const ACTIONS = { abrirSelectorTicket, actualizarServicioTicket, agregarStreamingCarrito, aplicarSyncPendiente, conservarLocalSync, aplicarEspejoPendiente, recuperarDelEspejoManual, asignarCarrito, borrarTodo, cambiarOpacidadFondo, cargarFondo, cerrarCola, clickById, closeModal, closeSidebar, cobrarGestion, cobrarRecarga, cobrarSim, compartirTicketActual, completarGestion, confirmarBorrarTodo, confirmarEliminarCliente, confirmarEliminarPorPagar, confirmarEliminarPrestamo, confirmarEliminarAbono, crearArchivoSync, crearArchivoSyncVacio, descargarArchivoSync, descargarTicketActual, elegirColorBanco, eliminarCliente, eliminarCuenta, eliminarGestion, eliminarInversion, eliminarMov, eliminarPorPagar, eliminarPrestamo, eliminarAbono, eliminarProd, eliminarRecarga, eliminarSim, eliminarTarjeta, enviarRecordatorioActual, exportarRespaldo, guardarCliente, guardarConfigNegocio, guardarCuenta, guardarGestion, guardarInversion, guardarMov, guardarOpciones, guardarPorPagar, guardarPrestamo, guardarAbono, ticketPrestamo, guardarPreciosStream, guardarPreciosTramites, guardarProd, guardarRecarga, guardarSim, generarTicketSeleccionado, guardarTarjeta, importarRespaldo, iniciarColaRecordatorios, marcarPagado, openCardModal, openClientModal, openCuentaModal, openInvModal, openMovModal, openPagarModal, openPrestamoModal, openAbonoModal, openPayModal, openProdModal, openRecargaModal, openSidebar, openSimModal, quitarCarrito, quitarFondo, recordarRecarga, recordarSim, recuperarDatosSync, registrarPago, renderReporte, revisarRecargo, saltarRecordatorio, setDashTheme, showView, sincronizarAhora, solicitarTramite, subirArchivoSync, ticketCliente, ticketRecordatorio, toggleEditarPreciosStream, toggleEditarPreciosTramites, toggleMode, toggleModeFromSwitch, toggleThemeMenu, vaciarCarrito, verClientesTarjeta, verHistorial, verAbonos, vincularArchivoSync };
 function runAction(el){
   const name = el.getAttribute('data-act') || el.getAttribute('data-chg') || el.getAttribute('data-inp');
   const fn = name && ACTIONS[name];
