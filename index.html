@@ -356,21 +356,21 @@
           </div>
         </div>
         <div class="stats-grid">
-          <div class="stat-card stat-hero"><div class="stat-top"><span>Clientes activos</span><span class="stat-ic">👥</span></div><div class="stat-value" id="statClientes">0</div><div class="stat-delta">al día de hoy</div></div>
+          <div class="stat-card stat-hero" role="button" tabindex="0" title="Ver todos los clientes" data-act="showView" data-a1="clientes" data-enter="1" style="cursor:pointer"><div class="stat-top"><span>Clientes activos</span><span class="stat-ic">👥</span></div><div class="stat-value" id="statClientes">0</div><div class="stat-delta">al día de hoy</div></div>
           <div class="stat-card stat-hero"><div class="stat-top"><span>Por cobrar</span><span class="stat-ic">💰</span></div><div class="stat-value" id="statPorCobrar">$0</div><div class="stat-delta" id="statVencidos">0 vencidos</div></div>
           <div class="stat-card stat-hero"><div class="stat-top"><span>Cobrado este mes</span><span class="stat-ic">✅</span></div><div class="stat-value" id="statCobrado">$0</div><div class="stat-delta">al corte de hoy</div></div>
           <div class="stat-card stat-hero"><div class="stat-top"><span>Servicios en catálogo</span><span class="stat-ic">📦</span></div><div class="stat-value" id="statServicios">0</div><div class="stat-delta">streaming + trámites disponibles</div></div>
         </div>
         <h3 class="accent" style="margin:2px 0 10px">Pendientes por cobrar</h3>
         <div class="stats-grid">
-          <div class="stat-card" role="button" tabindex="0" title="Ver en Por Cobrar" data-act="showView" data-a1="cobrar" data-enter="1" style="cursor:pointer"><div class="stat-top"><span>Clientes</span><span class="stat-ic">👥</span></div><div class="stat-value" id="statCobClientes">$0</div><div class="stat-delta" id="statCobClientesN">0 pendientes</div></div>
-          <div class="stat-card" role="button" tabindex="0" title="Ver en Por Cobrar" data-act="showView" data-a1="cobrar" data-enter="1" style="cursor:pointer"><div class="stat-top"><span>Streaming</span><span class="stat-ic">🎬</span></div><div class="stat-value" id="statCobStreaming">$0</div><div class="stat-delta" id="statCobStreamingN">0 pendientes</div></div>
-          <div class="stat-card" role="button" tabindex="0" title="Ver en Por Cobrar" data-act="showView" data-a1="cobrar" data-enter="1" style="cursor:pointer"><div class="stat-top"><span>Recargas</span><span class="stat-ic">📲</span></div><div class="stat-value" id="statCobRecargas">$0</div><div class="stat-delta" id="statCobRecargasN">0 pendientes</div></div>
-          <div class="stat-card" role="button" tabindex="0" title="Ver en Por Cobrar" data-act="showView" data-a1="cobrar" data-enter="1" style="cursor:pointer"><div class="stat-top"><span>Trámites</span><span class="stat-ic">📄</span></div><div class="stat-value" id="statCobTramites">$0</div><div class="stat-delta" id="statCobTramitesN">0 pendientes</div></div>
+          <div class="stat-card" role="button" tabindex="0" title="Ver solo clientes pendientes" data-act="verCobrar" data-a1="clientes" data-enter="1" style="cursor:pointer"><div class="stat-top"><span>Clientes</span><span class="stat-ic">👥</span></div><div class="stat-value" id="statCobClientes">$0</div><div class="stat-delta" id="statCobClientesN">0 pendientes</div></div>
+          <div class="stat-card" role="button" tabindex="0" title="Ver solo streaming pendiente" data-act="verCobrar" data-a1="streaming" data-enter="1" style="cursor:pointer"><div class="stat-top"><span>Streaming</span><span class="stat-ic">🎬</span></div><div class="stat-value" id="statCobStreaming">$0</div><div class="stat-delta" id="statCobStreamingN">0 pendientes</div></div>
+          <div class="stat-card" role="button" tabindex="0" title="Ver solo recargas pendientes" data-act="verCobrar" data-a1="recargas" data-enter="1" style="cursor:pointer"><div class="stat-top"><span>Recargas</span><span class="stat-ic">📲</span></div><div class="stat-value" id="statCobRecargas">$0</div><div class="stat-delta" id="statCobRecargasN">0 pendientes</div></div>
+          <div class="stat-card" role="button" tabindex="0" title="Ver solo trámites pendientes" data-act="verCobrar" data-a1="tramites" data-enter="1" style="cursor:pointer"><div class="stat-top"><span>Trámites</span><span class="stat-ic">📄</span></div><div class="stat-value" id="statCobTramites">$0</div><div class="stat-delta" id="statCobTramitesN">0 pendientes</div></div>
         </div>
         <div class="quick-actions">
           <button class="qa-btn" data-act="openClientModal"><span class="qa-ic">＋</span>Nuevo cliente</button>
-          <button class="qa-btn" data-act="showView" data-a1="cobrar"><span class="qa-ic">💵</span>Registrar cobro</button>
+          <button class="qa-btn" data-act="verCobrar" data-a1="todos"><span class="qa-ic">💵</span>Registrar cobro</button>
           <button class="qa-btn" data-act="showView" data-a1="streaming"><span class="qa-ic">🎬</span>Ver streaming</button>
           <button class="qa-btn" data-act="showView" data-a1="tramites"><span class="qa-ic">🏛️</span>Ver trámites</button>
         </div>
@@ -834,7 +834,11 @@ function renderNav(){
   const badges = navBadges();
   $('navlist').innerHTML = NAV.map(item=>{
     const b = badges[item.id];
-    return `<li><button data-view="${item.id}" class="${currentView===item.id?'active':''}" data-act="showView" data-a1="${item.id}"><span class="nic">${item.ic}</span>${item.label}${b?`<span class="navbadge ${b.cls}">${b.n}</span>`:''}</button></li>`;
+    /* Por Cobrar se abre siempre sin filtro (todos); el filtro por
+       categoría solo se pone al pulsar una tarjeta del Panel. */
+    const act = item.id==='cobrar' ? 'verCobrar' : 'showView';
+    const a1 = item.id==='cobrar' ? 'todos' : item.id;
+    return `<li><button data-view="${item.id}" class="${currentView===item.id?'active':''}" data-act="${act}" data-a1="${a1}"><span class="nic">${item.ic}</span>${item.label}${b?`<span class="navbadge ${b.cls}">${b.n}</span>`:''}</button></li>`;
   }).join('');
 }
 function showView(id){
@@ -2349,6 +2353,15 @@ function desglosePorCobrar(){
     tramites: {n: ges.length, total: ges.reduce((s,g)=>s+(Number(g.precio)||0),0)}
   };
 }
+/* Filtro de Por Cobrar: 'todos' o una categoría (clientes, streaming,
+   recargas, tramites). Al pulsar una tarjeta del Panel se pone su
+   categoría y Por Cobrar muestra solo esa; el menú lateral y el botón
+   Registrar cobro ponen 'todos'. */
+let filtroCobrar = 'todos';
+function verCobrar(cat){
+  filtroCobrar = (cat && ['clientes','streaming','recargas','tramites'].includes(cat)) ? cat : 'todos';
+  showView('cobrar'); renderCobrar();
+}
 function renderCobrar(){
   /* Por Cobrar en 4 tarjetas: clientes (sin streaming), streaming,
      recargas (+SIM) y trámites (gestiones sin cobrar). Cada tarjeta con
@@ -2412,11 +2425,18 @@ function renderCobrar(){
   };
   const desc = desglosePorCobrar();
   const tarjeta = (titulo, total, arr)=> arr.length ? `<div class="card"><div class="cat-title">${titulo} · ${fmtMoney(total)}</div>${arr.map(fila).join('')}</div>` : '';
-  const html = tarjeta('👥 Clientes', desc.clientes.total, itemsCli)
-    + tarjeta('🎬 Streaming', desc.streaming.total, itemsStream)
-    + tarjeta('📲 Recargas', desc.recargas.total, itemsRec)
-    + tarjeta('📄 Trámites', desc.tramites.total, itemsGest);
-  $('cobrarBody').innerHTML = html || '<div class="card"><div class="empty"><div class="empty-ic">🎉</div>Nadie debe nada. Todo cobrado.</div></div>';
+  const porCat = {
+    clientes: tarjeta('👥 Clientes', desc.clientes.total, itemsCli),
+    streaming: tarjeta('🎬 Streaming', desc.streaming.total, itemsStream),
+    recargas: tarjeta('📲 Recargas', desc.recargas.total, itemsRec),
+    tramites: tarjeta('📄 Trámites', desc.tramites.total, itemsGest)
+  };
+  const f = filtroCobrar in porCat ? filtroCobrar : 'todos';
+  const etiquetas = {todos:'Todos', clientes:'Clientes', streaming:'Streaming', recargas:'Recargas', tramites:'Trámites'};
+  const chips = `<div class="flexrow" style="margin-bottom:12px">${Object.keys(etiquetas).map(k=>`<button class="btn-sm ${f===k?'btn-primary':'btn-ghost'}" data-act="verCobrar" data-a1="${k}">${etiquetas[k]}</button>`).join('')}</div>`;
+  const vacio = {todos:'Nadie debe nada. Todo cobrado.', clientes:'Sin clientes pendientes.', streaming:'Sin streaming pendiente.', recargas:'Sin recargas pendientes.', tramites:'Sin trámites pendientes.'};
+  const cuerpo = f==='todos' ? (porCat.clientes + porCat.streaming + porCat.recargas + porCat.tramites) : porCat[f];
+  $('cobrarBody').innerHTML = chips + (cuerpo || `<div class="card"><div class="empty"><div class="empty-ic">🎉</div>${vacio[f]}</div></div>`);
 }
 let colaRecord = [], colaIdx = 0;
 function iniciarColaRecordatorios(){
@@ -3706,7 +3726,7 @@ async function iniciarSync(){
 function clickById(id){ const el = $(id); if(el) el.click(); }
 function compartirTicketActual(){ compartirTicket(window.__tkCanvas, window.__tkTexto, window.__tkPhone); }
 function aplicarSyncPendiente(){ if(window.__syncPendiente){ aplicarDatosExternos(window.__syncPendiente, true); window.__syncPendiente = null; } closeModal(); toast('Archivo aplicado'); }
-const ACTIONS = { abrirSelectorTicket, actualizarServicioTicket, agregarStreamingCarrito, aplicarSyncPendiente, conservarLocalSync, aplicarEspejoPendiente, recuperarDelEspejoManual, asignarCarrito, borrarTodo, cambiarOpacidadFondo, cargarFondo, cerrarCola, clickById, closeModal, closeSidebar, cobrarGestion, cobrarRecarga, cobrarSim, compartirTicketActual, completarGestion, confirmarBorrarTodo, confirmarEliminarCliente, confirmarEliminarPorPagar, confirmarEliminarPrestamo, confirmarEliminarAbono, crearArchivoSync, crearArchivoSyncVacio, descargarArchivoSync, descargarTicketActual, elegirColorBanco, eliminarCliente, eliminarCuenta, eliminarGestion, eliminarInversion, eliminarMov, eliminarPorPagar, eliminarPrestamo, eliminarAbono, eliminarProd, eliminarRecarga, eliminarSim, eliminarTarjeta, enviarRecordatorioActual, exportarRespaldo, guardarCliente, guardarConfigNegocio, guardarCuenta, guardarGestion, guardarInversion, guardarMov, guardarOpciones, guardarPorPagar, guardarPrestamo, guardarAbono, ticketPrestamo, guardarPreciosStream, guardarPreciosTramites, guardarProd, guardarRecarga, guardarSim, generarTicketSeleccionado, guardarTarjeta, importarRespaldo, iniciarColaRecordatorios, marcarPagado, openCardModal, openClientModal, openCuentaModal, openInvModal, openMovModal, openPagarModal, openPrestamoModal, openAbonoModal, openPayModal, openProdModal, openRecargaModal, openSidebar, openSimModal, quitarCarrito, quitarFondo, recordarGestion, recordarRecarga, recordarSim, recuperarDatosSync, registrarPago, renderReporte, revisarRecargo, saltarRecordatorio, setDashTheme, showView, sincronizarAhora, solicitarTramite, subirArchivoSync, ticketCliente, ticketRecordatorio, toggleEditarPreciosStream, toggleEditarPreciosTramites, toggleMode, toggleModeFromSwitch, toggleThemeMenu, vaciarCarrito, verClientesTarjeta, verHistorial, verAbonos, vincularArchivoSync };
+const ACTIONS = { abrirSelectorTicket, actualizarServicioTicket, agregarStreamingCarrito, aplicarSyncPendiente, conservarLocalSync, aplicarEspejoPendiente, recuperarDelEspejoManual, asignarCarrito, borrarTodo, cambiarOpacidadFondo, cargarFondo, cerrarCola, clickById, closeModal, closeSidebar, cobrarGestion, cobrarRecarga, cobrarSim, compartirTicketActual, completarGestion, confirmarBorrarTodo, confirmarEliminarCliente, confirmarEliminarPorPagar, confirmarEliminarPrestamo, confirmarEliminarAbono, crearArchivoSync, crearArchivoSyncVacio, descargarArchivoSync, descargarTicketActual, elegirColorBanco, eliminarCliente, eliminarCuenta, eliminarGestion, eliminarInversion, eliminarMov, eliminarPorPagar, eliminarPrestamo, eliminarAbono, eliminarProd, eliminarRecarga, eliminarSim, eliminarTarjeta, enviarRecordatorioActual, exportarRespaldo, guardarCliente, guardarConfigNegocio, guardarCuenta, guardarGestion, guardarInversion, guardarMov, guardarOpciones, guardarPorPagar, guardarPrestamo, guardarAbono, ticketPrestamo, guardarPreciosStream, guardarPreciosTramites, guardarProd, guardarRecarga, guardarSim, generarTicketSeleccionado, guardarTarjeta, importarRespaldo, iniciarColaRecordatorios, marcarPagado, openCardModal, openClientModal, openCuentaModal, openInvModal, openMovModal, openPagarModal, openPrestamoModal, openAbonoModal, openPayModal, openProdModal, openRecargaModal, openSidebar, openSimModal, quitarCarrito, quitarFondo, recordarGestion, recordarRecarga, recordarSim, recuperarDatosSync, registrarPago, renderReporte, revisarRecargo, saltarRecordatorio, setDashTheme, showView, sincronizarAhora, solicitarTramite, subirArchivoSync, ticketCliente, ticketRecordatorio, toggleEditarPreciosStream, toggleEditarPreciosTramites, toggleMode, toggleModeFromSwitch, toggleThemeMenu, vaciarCarrito, verCobrar, verClientesTarjeta, verHistorial, verAbonos, vincularArchivoSync };
 function runAction(el){
   const name = el.getAttribute('data-act') || el.getAttribute('data-chg') || el.getAttribute('data-inp');
   const fn = name && ACTIONS[name];
