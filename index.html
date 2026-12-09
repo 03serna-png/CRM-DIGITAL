@@ -67,9 +67,9 @@
   }
   .hamburger{ display:none; background:var(--surface2); border:1px solid var(--border); border-radius:10px;
     font-size:18px; padding:4px 12px; cursor:pointer; color:var(--text); }
-  .searchbox{ flex:1; display:flex; align-items:center; gap:8px; background:var(--surface2);
+  .searchbox{ flex:1; min-width:0; display:flex; align-items:center; gap:8px; background:var(--surface2);
     border:1px solid var(--border); border-radius:999px; padding:0 14px; max-width:520px; }
-  .searchbox input{ flex:1; border:0; background:none; color:var(--text); font-size:14.5px; outline:none; font-family:inherit; }
+  .searchbox input{ flex:1; min-width:0; width:100%; border:0; background:none; color:var(--text); font-size:14.5px; outline:none; font-family:inherit; }
   .icon-btn{ background:var(--surface2); border:1px solid var(--border); border-radius:10px; font-size:17px;
     padding:4px 11px; cursor:pointer; color:var(--text); }
   /* Menú de colores del tema: se abre desde el botón 🎨 de la barra superior */
@@ -120,6 +120,19 @@
   .hero-btn.ghost{ background:rgba(255,255,255,.14); color:#fff; border:1px solid rgba(255,255,255,.55); }
   .stats-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin-bottom:16px; }
   .stat-card{ background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; box-shadow:var(--shadow); }
+  /* Las 4 tarjetas grandes de arriba, rellenas como la tarjeta principal
+     (mismo degradado del hero, letra blanca). Solo esas 4; las de
+     Pendientes por cobrar quedan normales. */
+  .stat-card.stat-hero{
+    background:linear-gradient(135deg, var(--brand), var(--brand2)); color:#fff;
+    position:relative; overflow:hidden;
+  }
+  .stat-card.stat-hero::before{ content:''; position:absolute; width:180px; height:180px; border-radius:50%;
+    background:rgba(255,255,255,.13); top:-80px; right:-40px; }
+  .stat-card.stat-hero > *{ position:relative; z-index:1; }
+  .stat-card.stat-hero .stat-top, .stat-card.stat-hero .stat-delta{ color:rgba(255,255,255,.85); }
+  .stat-card.stat-hero .stat-delta.red{ color:#ffd2d2; }
+  .stat-card.stat-hero .stat-ic{ background:rgba(255,255,255,.22); box-shadow:none; }
   .stat-top{ display:flex; justify-content:space-between; align-items:center; color:var(--muted); font-size:13.5px; font-weight:600; }
   .stat-value{ font-size:28px; font-weight:800; margin-top:4px; }
   .stat-delta{ color:var(--muted); font-size:12.5px; margin-top:2px; }
@@ -343,10 +356,17 @@
           </div>
         </div>
         <div class="stats-grid">
-          <div class="stat-card"><div class="stat-top"><span>Clientes activos</span><span class="stat-ic">👥</span></div><div class="stat-value" id="statClientes">0</div><div class="stat-delta">al día de hoy</div></div>
-          <div class="stat-card"><div class="stat-top"><span>Por cobrar</span><span class="stat-ic">💰</span></div><div class="stat-value" id="statPorCobrar">$0</div><div class="stat-delta" id="statVencidos">0 vencidos</div></div>
-          <div class="stat-card"><div class="stat-top"><span>Cobrado este mes</span><span class="stat-ic">✅</span></div><div class="stat-value" id="statCobrado">$0</div><div class="stat-delta">al corte de hoy</div></div>
-          <div class="stat-card"><div class="stat-top"><span>Servicios en catálogo</span><span class="stat-ic">📦</span></div><div class="stat-value" id="statServicios">0</div><div class="stat-delta">streaming + trámites disponibles</div></div>
+          <div class="stat-card stat-hero"><div class="stat-top"><span>Clientes activos</span><span class="stat-ic">👥</span></div><div class="stat-value" id="statClientes">0</div><div class="stat-delta">al día de hoy</div></div>
+          <div class="stat-card stat-hero"><div class="stat-top"><span>Por cobrar</span><span class="stat-ic">💰</span></div><div class="stat-value" id="statPorCobrar">$0</div><div class="stat-delta" id="statVencidos">0 vencidos</div></div>
+          <div class="stat-card stat-hero"><div class="stat-top"><span>Cobrado este mes</span><span class="stat-ic">✅</span></div><div class="stat-value" id="statCobrado">$0</div><div class="stat-delta">al corte de hoy</div></div>
+          <div class="stat-card stat-hero"><div class="stat-top"><span>Servicios en catálogo</span><span class="stat-ic">📦</span></div><div class="stat-value" id="statServicios">0</div><div class="stat-delta">streaming + trámites disponibles</div></div>
+        </div>
+        <h3 class="accent" style="margin:2px 0 10px">Pendientes por cobrar</h3>
+        <div class="stats-grid">
+          <div class="stat-card" role="button" tabindex="0" title="Ver en Por Cobrar" data-act="showView" data-a1="cobrar" data-enter="1" style="cursor:pointer"><div class="stat-top"><span>Clientes</span><span class="stat-ic">👥</span></div><div class="stat-value" id="statCobClientes">$0</div><div class="stat-delta" id="statCobClientesN">0 pendientes</div></div>
+          <div class="stat-card" role="button" tabindex="0" title="Ver en Por Cobrar" data-act="showView" data-a1="cobrar" data-enter="1" style="cursor:pointer"><div class="stat-top"><span>Streaming</span><span class="stat-ic">🎬</span></div><div class="stat-value" id="statCobStreaming">$0</div><div class="stat-delta" id="statCobStreamingN">0 pendientes</div></div>
+          <div class="stat-card" role="button" tabindex="0" title="Ver en Por Cobrar" data-act="showView" data-a1="cobrar" data-enter="1" style="cursor:pointer"><div class="stat-top"><span>Recargas</span><span class="stat-ic">📲</span></div><div class="stat-value" id="statCobRecargas">$0</div><div class="stat-delta" id="statCobRecargasN">0 pendientes</div></div>
+          <div class="stat-card" role="button" tabindex="0" title="Ver en Por Cobrar" data-act="showView" data-a1="cobrar" data-enter="1" style="cursor:pointer"><div class="stat-top"><span>Trámites</span><span class="stat-ic">📄</span></div><div class="stat-value" id="statCobTramites">$0</div><div class="stat-delta" id="statCobTramitesN">0 pendientes</div></div>
         </div>
         <div class="quick-actions">
           <button class="qa-btn" data-act="openClientModal"><span class="qa-ic">＋</span>Nuevo cliente</button>
@@ -398,8 +418,8 @@
       <!-- ============ POR COBRAR ============ -->
       <section class="view" id="view-cobrar">
         <div class="viewhead"><h1 class="pagetitle">Por Cobrar</h1><button class="btn-primary" data-act="iniciarColaRecordatorios">📣 Recordar a todos los que vencen</button></div>
-        <p class="pagesub">Total pendiente por cobrar: <b id="cobrarTotal">$0</b> · Clientes, recargas y SIM, los más urgentes primero.</p>
-        <div class="card"><div id="cobrarBody"></div></div>
+        <p class="pagesub">Total pendiente por cobrar: <b id="cobrarTotal">$0</b> · Clientes, recargas, SIM, trámites y streaming, los más urgentes primero.</p>
+        <div id="cobrarBody"></div>
       </section>
 
       <!-- ============ PRÉSTAMOS PERSONALES ============ -->
@@ -675,6 +695,22 @@ function normalizarPorPagar(){
   });
 }
 normalizarPorPagar();
+/* Gestiones/trámites: 'cobrado' indica que ya se creó el cliente en Por
+   Cobrar con el botón Cobrar. Las gestiones sin cobrar — solicitadas o ya
+   entregadas — son dinero pendiente y se muestran en Por Cobrar. Los
+   registros viejos sin el campo se migran: si ya existe un cliente con el
+   mismo nombre, trámite y monto, se marca cobrado para no contarlo dos
+   veces; si no existe, queda pendiente. */
+function normalizarGestiones(){
+  if(!Array.isArray(gestiones)) gestiones = [];
+  const norm = s=>String(s==null?'':s).trim().toLowerCase();
+  gestiones.forEach(g=>{
+    if(g.cobrado===undefined){
+      g.cobrado = g.estado==='Completado' && clients.some(c=>norm(c.name)===norm(g.cliente) && c.service===g.tramite && Number(c.amount)===Number(g.precio||0));
+    }
+  });
+}
+normalizarGestiones();
 /* Préstamos personales: cada préstamo trae su lista de abonos
    (fecha, monto, nota). Se normaliza al cargar/importar/sincronizar
    para que un respaldo viejo o en otro formato no truene el render. */
@@ -778,15 +814,19 @@ let currentView = 'panel';
 function navBadges(){
   /* El badge del Panel cuenta lo mismo que muestra "Próximos a pagar":
      todo lo pendiente (clientes, recargas, SIM, por pagar) por su fecha.
-     Los demás badges siguen como antes (Por Cobrar = solo clientes). */
+     El badge de Por Cobrar cuenta todo lo pendiente por cobrar:
+     clientes, recargas, SIM y trámites sin cobrar. */
   const prox = pendientesLista();
   const vencidos = prox.filter(p=>p.order<0).length;
   const porVencer = prox.filter(p=>p.order>=0 && p.order<=3).length;
   const conSaldo = clients.filter(c=>saldo(c)>0).length;
+  const recPend = recargas.filter(r=>r.status==='pendiente').length + simSales.filter(s=>s.status==='pendiente').length;
+  const gestPendCobro = gestiones.filter(g=>!g.cobrado).length;
+  const porCobrarN = conSaldo + recPend + gestPendCobro;
   const pagarVenc = porPagar.filter(p=>!p.pagado && daysUntil(p.fecha)<0).length;
   const gestPend = gestiones.filter(g=>g.estado!=='Completado').length;
   return { panel: vencidos?{n:vencidos,cls:''}:(porVencer?{n:porVencer,cls:'warnb'}:null),
-    cobrar: conSaldo?{n:conSaldo, cls: vencidos?'':'warnb'}:null,
+    cobrar: porCobrarN?{n:porCobrarN, cls: vencidos?'':'warnb'}:null,
     pagar: pagarVenc?{n:pagarVenc,cls:''}:null,
     gestiones: gestPend?{n:gestPend,cls:'warnb'}:null };
 }
@@ -920,6 +960,14 @@ function renderPanel(){
   const sv = $('statVencidos'); sv.textContent = vencidos + ' vencidos'; sv.classList.toggle('red', vencidos>0);
   $('statCobrado').textContent = fmtMoney0(cobradoEsteMes());
   $('statServicios').textContent = STREAMING.length + Object.values(TRAMITES).reduce((s,a)=>s+a.length,0);
+  /* Pendientes por cobrar por categoría: clientes, streaming, recargas
+     (con SIM) y trámites. Tocando una tarjeta se abre Por Cobrar. */
+  const desc = desglosePorCobrar();
+  const ponDesc = (idV, idN, d)=>{ $(idV).textContent = fmtMoney0(d.total); $(idN).textContent = d.n + (d.n===1 ? ' pendiente' : ' pendientes'); };
+  ponDesc('statCobClientes', 'statCobClientesN', desc.clientes);
+  ponDesc('statCobStreaming', 'statCobStreamingN', desc.streaming);
+  ponDesc('statCobRecargas', 'statCobRecargasN', desc.recargas);
+  ponDesc('statCobTramites', 'statCobTramitesN', desc.tramites);
   /* Cobros del mes: entradas por día, últimos 14 días */
   const dias = [];
   for(let i=13;i>=0;i--){ const d = new Date(); d.setDate(d.getDate()-i); dias.push(d.toISOString().slice(0,10)); }
@@ -2279,33 +2327,62 @@ function totalPorCobrar(){
   const totCli = clients.reduce((s,c)=>s+saldo(c),0);
   const totRec = recargas.filter(r=>r.status==='pendiente').reduce((s,r)=>s+(Number(r.amount)||0)+recargoServicio(r.fecha, r.amount),0);
   const totSim = simSales.filter(x=>x.status==='pendiente').reduce((s,x)=>s+(Number(x.amount)||0)+recargoServicio(x.fecha, x.amount),0);
-  return totCli + totRec + totSim;
+  const totGest = gestiones.filter(g=>!g.cobrado).reduce((s,g)=>s+(Number(g.precio)||0),0);
+  return totCli + totRec + totSim + totGest;
+}
+/* Desglose de lo pendiente por cobrar en 4 categorías: clientes (sin
+   streaming), streaming, recargas (+SIM) y trámites (gestiones sin
+   cobrar). Lo usan el Panel (las 4 tarjetas) y la vista Por Cobrar; la
+   suma de las 4 es totalPorCobrar(). */
+function desglosePorCobrar(){
+  const cli = clients.filter(c=>saldo(c)>0 && !esStreaming(c.service));
+  const str = clients.filter(c=>saldo(c)>0 && esStreaming(c.service));
+  const rec = recargas.filter(r=>r.status==='pendiente');
+  const sim = simSales.filter(x=>x.status==='pendiente');
+  const ges = gestiones.filter(g=>!g.cobrado);
+  return {
+    clientes: {n: cli.length, total: cli.reduce((s,c)=>s+saldo(c),0)},
+    streaming: {n: str.length, total: str.reduce((s,c)=>s+saldo(c),0)},
+    recargas: {n: rec.length + sim.length, total:
+      rec.reduce((s,r)=>s+(Number(r.amount)||0)+recargoServicio(r.fecha, r.amount),0)
+      + sim.reduce((s,x)=>s+(Number(x.amount)||0)+recargoServicio(x.fecha, x.amount),0)},
+    tramites: {n: ges.length, total: ges.reduce((s,g)=>s+(Number(g.precio)||0),0)}
+  };
 }
 function renderCobrar(){
-  /* Por Cobrar: clientes con saldo + recargas y SIM pendientes, todos
-     ordenados por fecha límite (la más cercana/vencida primero). Cada
-     renglón tiene su Recordar (ticket que le toca) y su Cobrar. */
-  const items = [];
+  /* Por Cobrar en 4 tarjetas: clientes (sin streaming), streaming,
+     recargas (+SIM) y trámites (gestiones sin cobrar). Cada tarjeta con
+     su total y sus renglones, los más urgentes primero. Cada renglón
+     tiene su Recordar (ticket que le toca) y su Cobrar/Pago. */
+  const itemsCli = [], itemsStream = [], itemsRec = [], itemsGest = [];
   clients.filter(c=>saldo(c)>0).forEach(c=>{
     const q = proximaCuotaPendiente(c);
-    items.push({kind:'cliente', id:c.id, name:c.name, order:daysUntil(effectiveDue(c)), st:statusFor(c),
+    (esStreaming(c.service) ? itemsStream : itemsCli).push({kind:'cliente', id:c.id, name:c.name, order:daysUntil(effectiveDue(c)), st:statusFor(c),
       meta:`${c.service||''}${q?` · Pago ${q.numero}/${c.msi} de ${fmtMoney(q.monto)}`:''} · Saldo ${fmtMoney(saldo(c))} · Vence ${fmtFecha(effectiveDue(c))}`});
   });
   recargas.filter(r=>r.status==='pendiente').forEach(r=>{
     const limite = fechaLimiteServicio(r.fecha), dd = daysUntil(limite), rec = recargoServicio(r.fecha, r.amount);
-    items.push({kind:'recarga', id:r.id, name:r.name, order:dd,
+    itemsRec.push({kind:'recarga', id:r.id, name:r.name, order:dd,
       st: dd<0 ? {label:'Vencido', cls:'danger'} : dd<=3 ? {label:'Por vencer', cls:'warn'} : {label:'Pendiente', cls:'ok'},
       meta:`📲 Recarga ${r.carrier} · ${fmtMoney(r.amount)}${rec?` + recargo ${fmtMoney(rec)}`:''} · Límite ${fmtFecha(limite)}`});
   });
   simSales.filter(s=>s.status==='pendiente').forEach(s=>{
     const limite = fechaLimiteServicio(s.fecha), dd = daysUntil(limite), rec = recargoServicio(s.fecha, s.amount);
-    items.push({kind:'sim', id:s.id, name:s.name, order:dd,
+    itemsRec.push({kind:'sim', id:s.id, name:s.name, order:dd,
       st: dd<0 ? {label:'Vencido', cls:'danger'} : dd<=3 ? {label:'Por vencer', cls:'warn'} : {label:'Pendiente', cls:'ok'},
       meta:`📶 ${s.type} ${s.company} · ${fmtMoney(s.amount)}${rec?` + recargo ${fmtMoney(rec)}`:''} · Límite ${fmtFecha(limite)}`});
   });
-  items.sort((a,b)=>a.order-b.order);
+  gestiones.filter(g=>!g.cobrado).forEach(g=>{
+    itemsGest.push({kind:'gestion', id:g.id, name:g.cliente, order:daysUntil(g.fecha||hoyISO()),
+      st: g.estado==='Completado' ? {label:'Completado', cls:'ok'} : {label:'Solicitado', cls:'warn'},
+      meta:`📄 ${g.tramite} · ${fmtMoney(g.precio||0)} · ${fmtFecha(g.fecha)}`});
+  });
+  itemsCli.sort((a,b)=>a.order-b.order);
+  itemsStream.sort((a,b)=>a.order-b.order);
+  itemsRec.sort((a,b)=>a.order-b.order);
+  itemsGest.sort((a,b)=>a.order-b.order);
   const totEl = $('cobrarTotal'); if(totEl) totEl.textContent = fmtMoney(totalPorCobrar());
-  $('cobrarBody').innerHTML = items.length ? items.map(it=>{
+  const fila = it=>{
     if(it.kind==='cliente'){
       const c = buscarPorId(clients, it.id); if(!c) return '';
       return `<div class="pending-item"><div class="grow">
@@ -2315,6 +2392,15 @@ function renderCobrar(){
       <button class="btn-primary btn-sm" data-act="openPayModal" data-a1="${it.id}">💵 Pago</button>
       <button class="btn-wa btn-sm" data-act="ticketRecordatorio" data-a1="${it.id}">📲 Recordar</button></div>`;
     }
+    if(it.kind==='gestion'){
+      const g = buscarPorId(gestiones, it.id); if(!g) return '';
+      return `<div class="pending-item"><div class="grow">
+      <div class="pending-name">📄 ${esc(g.tramite)}</div>
+      <div class="pending-meta">${esc(it.name)} · ${esc(it.meta)}</div></div>
+      <span class="pill ${it.st.cls}">${it.st.label}</span>
+      <button class="btn-primary btn-sm" data-act="cobrarGestion" data-a1="${it.id}">Cobrar</button>
+      <button class="btn-wa btn-sm" data-act="recordarGestion" data-a1="${it.id}">📲 Recordar</button></div>`;
+    }
     const cob = it.kind==='recarga' ? 'cobrarRecarga' : 'cobrarSim';
     const rec = it.kind==='recarga' ? 'recordarRecarga' : 'recordarSim';
     return `<div class="pending-item"><div class="grow">
@@ -2323,7 +2409,14 @@ function renderCobrar(){
       <span class="pill ${it.st.cls}">${it.st.label}</span>
       <button class="btn-primary btn-sm" data-act="${cob}" data-a1="${it.id}">Cobrar</button>
       <button class="btn-wa btn-sm" data-act="${rec}" data-a1="${it.id}">📲 Recordar</button></div>`;
-  }).join('') : '<div class="empty"><div class="empty-ic">🎉</div>Nadie debe nada. Todo cobrado.</div>';
+  };
+  const desc = desglosePorCobrar();
+  const tarjeta = (titulo, total, arr)=> arr.length ? `<div class="card"><div class="cat-title">${titulo} · ${fmtMoney(total)}</div>${arr.map(fila).join('')}</div>` : '';
+  const html = tarjeta('👥 Clientes', desc.clientes.total, itemsCli)
+    + tarjeta('🎬 Streaming', desc.streaming.total, itemsStream)
+    + tarjeta('📲 Recargas', desc.recargas.total, itemsRec)
+    + tarjeta('📄 Trámites', desc.tramites.total, itemsGest);
+  $('cobrarBody').innerHTML = html || '<div class="card"><div class="empty"><div class="empty-ic">🎉</div>Nadie debe nada. Todo cobrado.</div></div>';
 }
 let colaRecord = [], colaIdx = 0;
 function iniciarColaRecordatorios(){
@@ -2858,7 +2951,7 @@ function guardarGestion(cat, i){
   const t = TRAMITES[cat][i];
   const nombre = $('gNombre').value.trim(); if(!nombre){ toast('Escribe el nombre del cliente'); return; }
   gestiones.push({id:nextId(gestiones), tramite:t.name, categoria:cat, cliente:nombre, telefono:$('gTelefono').value.trim(),
-    precio:parseFloat($('gPrecio').value)||0, fecha:hoyISO(), estado:'Solicitado'});
+    precio:parseFloat($('gPrecio').value)||0, fecha:hoyISO(), estado:'Solicitado', cobrado:false});
   persist(); renderAll(); closeModal(); toast('Gestión registrada'); showView('gestiones');
 }
 function renderGestiones(){
@@ -2876,7 +2969,16 @@ function completarGestion(id){ const g = buscarPorId(gestiones, id); if(!g){ toa
 function cobrarGestion(id){
   const g = buscarPorId(gestiones, id); if(!g){ toast('No encontré esa gestión, intenta recargar la página'); return; }
   clients.push({id:nextId(clients), name:g.cliente, phone:g.telefono||'', service:g.tramite, cost:0, amount:Number(g.precio)||0, paid:0, due:hoyISO(), card:'', msi:0, pagos:[]});
-  g.estado = 'Completado'; persist(); renderAll(); toast('Cliente creado en Por Cobrar');
+  g.estado = 'Completado'; g.cobrado = true; persist(); renderAll(); toast('Cliente creado en Por Cobrar');
+}
+function recordarGestion(id){
+  /* Recordatorio de un trámite sin cobrar: ticket turquesa de trámite
+     (PENDIENTE) con los datos de la gestión, sin crear cliente ni
+     registrar pago. Se muestra en pantalla para compartir o descargar. */
+  const g = buscarPorId(gestiones, id); if(!g){ toast('No encontré esa gestión, intenta recargar la página'); return; }
+  const cTmp = {id:g.id, name:g.cliente, phone:g.telefono||'', service:g.tramite, cost:0, amount:Number(g.precio)||0, paid:0, due:g.fecha||hoyISO(), card:'', msi:0, pagos:[]};
+  const res = ticketParaCliente(cTmp, {estado:'pendiente', fechaAplicacion:hoyISO(), servicio:g.tramite, monto:Number(g.precio)||0});
+  mostrarTicketPreview(res.canvas, res.texto, g.telefono||'');
 }
 function eliminarGestion(id){ gestiones = gestiones.filter(x=>String(x.id)!==String(id)); persist(); renderAll(); }
 
@@ -3153,7 +3255,7 @@ function importarRespaldo(file){
       if(Array.isArray(data.prestamos)){ prestamos = data.prestamos; normalizarPrestamos(); }
       if(Array.isArray(data.inversiones)) inversiones = data.inversiones;
       if(Array.isArray(data.inventario)) inventario = data.inventario;
-      if(Array.isArray(data.gestiones)) gestiones = data.gestiones;
+      if(Array.isArray(data.gestiones)){ gestiones = data.gestiones; normalizarGestiones(); }
       if(Array.isArray(data.streaming)) STREAMING = data.streaming;
       if(data.tramites) TRAMITES = data.tramites;
       clients.forEach(c=>{ if(!Array.isArray(c.pagos)) c.pagos = []; });
@@ -3240,7 +3342,7 @@ function aplicarDatosExternos(data, forzado){
     if(Array.isArray(data.prestamos)){ prestamos = data.prestamos; normalizarPrestamos(); }
     if(Array.isArray(data.inversiones)) inversiones = data.inversiones;
     if(Array.isArray(data.inventario)) inventario = data.inventario;
-    if(Array.isArray(data.gestiones)) gestiones = data.gestiones;
+    if(Array.isArray(data.gestiones)){ gestiones = data.gestiones; normalizarGestiones(); }
     if(Array.isArray(data.streaming)) STREAMING = data.streaming;
     if(data.tramites) TRAMITES = data.tramites;
     if(!Array.isArray(carrito)) carrito = [];
@@ -3604,7 +3706,7 @@ async function iniciarSync(){
 function clickById(id){ const el = $(id); if(el) el.click(); }
 function compartirTicketActual(){ compartirTicket(window.__tkCanvas, window.__tkTexto, window.__tkPhone); }
 function aplicarSyncPendiente(){ if(window.__syncPendiente){ aplicarDatosExternos(window.__syncPendiente, true); window.__syncPendiente = null; } closeModal(); toast('Archivo aplicado'); }
-const ACTIONS = { abrirSelectorTicket, actualizarServicioTicket, agregarStreamingCarrito, aplicarSyncPendiente, conservarLocalSync, aplicarEspejoPendiente, recuperarDelEspejoManual, asignarCarrito, borrarTodo, cambiarOpacidadFondo, cargarFondo, cerrarCola, clickById, closeModal, closeSidebar, cobrarGestion, cobrarRecarga, cobrarSim, compartirTicketActual, completarGestion, confirmarBorrarTodo, confirmarEliminarCliente, confirmarEliminarPorPagar, confirmarEliminarPrestamo, confirmarEliminarAbono, crearArchivoSync, crearArchivoSyncVacio, descargarArchivoSync, descargarTicketActual, elegirColorBanco, eliminarCliente, eliminarCuenta, eliminarGestion, eliminarInversion, eliminarMov, eliminarPorPagar, eliminarPrestamo, eliminarAbono, eliminarProd, eliminarRecarga, eliminarSim, eliminarTarjeta, enviarRecordatorioActual, exportarRespaldo, guardarCliente, guardarConfigNegocio, guardarCuenta, guardarGestion, guardarInversion, guardarMov, guardarOpciones, guardarPorPagar, guardarPrestamo, guardarAbono, ticketPrestamo, guardarPreciosStream, guardarPreciosTramites, guardarProd, guardarRecarga, guardarSim, generarTicketSeleccionado, guardarTarjeta, importarRespaldo, iniciarColaRecordatorios, marcarPagado, openCardModal, openClientModal, openCuentaModal, openInvModal, openMovModal, openPagarModal, openPrestamoModal, openAbonoModal, openPayModal, openProdModal, openRecargaModal, openSidebar, openSimModal, quitarCarrito, quitarFondo, recordarRecarga, recordarSim, recuperarDatosSync, registrarPago, renderReporte, revisarRecargo, saltarRecordatorio, setDashTheme, showView, sincronizarAhora, solicitarTramite, subirArchivoSync, ticketCliente, ticketRecordatorio, toggleEditarPreciosStream, toggleEditarPreciosTramites, toggleMode, toggleModeFromSwitch, toggleThemeMenu, vaciarCarrito, verClientesTarjeta, verHistorial, verAbonos, vincularArchivoSync };
+const ACTIONS = { abrirSelectorTicket, actualizarServicioTicket, agregarStreamingCarrito, aplicarSyncPendiente, conservarLocalSync, aplicarEspejoPendiente, recuperarDelEspejoManual, asignarCarrito, borrarTodo, cambiarOpacidadFondo, cargarFondo, cerrarCola, clickById, closeModal, closeSidebar, cobrarGestion, cobrarRecarga, cobrarSim, compartirTicketActual, completarGestion, confirmarBorrarTodo, confirmarEliminarCliente, confirmarEliminarPorPagar, confirmarEliminarPrestamo, confirmarEliminarAbono, crearArchivoSync, crearArchivoSyncVacio, descargarArchivoSync, descargarTicketActual, elegirColorBanco, eliminarCliente, eliminarCuenta, eliminarGestion, eliminarInversion, eliminarMov, eliminarPorPagar, eliminarPrestamo, eliminarAbono, eliminarProd, eliminarRecarga, eliminarSim, eliminarTarjeta, enviarRecordatorioActual, exportarRespaldo, guardarCliente, guardarConfigNegocio, guardarCuenta, guardarGestion, guardarInversion, guardarMov, guardarOpciones, guardarPorPagar, guardarPrestamo, guardarAbono, ticketPrestamo, guardarPreciosStream, guardarPreciosTramites, guardarProd, guardarRecarga, guardarSim, generarTicketSeleccionado, guardarTarjeta, importarRespaldo, iniciarColaRecordatorios, marcarPagado, openCardModal, openClientModal, openCuentaModal, openInvModal, openMovModal, openPagarModal, openPrestamoModal, openAbonoModal, openPayModal, openProdModal, openRecargaModal, openSidebar, openSimModal, quitarCarrito, quitarFondo, recordarGestion, recordarRecarga, recordarSim, recuperarDatosSync, registrarPago, renderReporte, revisarRecargo, saltarRecordatorio, setDashTheme, showView, sincronizarAhora, solicitarTramite, subirArchivoSync, ticketCliente, ticketRecordatorio, toggleEditarPreciosStream, toggleEditarPreciosTramites, toggleMode, toggleModeFromSwitch, toggleThemeMenu, vaciarCarrito, verClientesTarjeta, verHistorial, verAbonos, vincularArchivoSync };
 function runAction(el){
   const name = el.getAttribute('data-act') || el.getAttribute('data-chg') || el.getAttribute('data-inp');
   const fn = name && ACTIONS[name];
