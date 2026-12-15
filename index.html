@@ -3644,6 +3644,15 @@ async function sincronizarAhora(){
     toast('Primero vincula tu archivo de sincronización en este equipo');
   }
 }
+/* Al abrir la app, primer paso: preguntar si sincronizar. Así nunca se
+   trabaja sobre información vieja ni se sube un estado atrasado. El toque
+   en «Sí» también sirve para que el navegador dé el permiso del archivo. */
+function preguntarSincronizarAlAbrir(){
+  openModal(`<h3>🔄 ¿Sincronizar ahora?</h3><p>Antes de trabajar, sincroniza con tu archivo de OneDrive para traer la información más reciente y subir la de este equipo.</p>
+    <div class="modal-actions"><button class="btn-ghost" data-act="closeModal">Ahora no</button>
+    <button class="btn-primary" data-act="sincronizarAlAbrir">Sí, sincronizar</button></div>`);
+}
+function sincronizarAlAbrir(){ closeModal(); sincronizarAhora(); }
 function descargarArchivoSync(){
   /* Un equipo vacío no estampa marca nueva: su archivo vacío nunca debe
      ganarle en fecha a los datos reales del otro equipo. */
@@ -3693,25 +3702,15 @@ async function iniciarSync(){
   /* 1) Espejo local: si este equipo abrió en cero pero el espejo trae los
      datos de la última vez, se restauran solos, sin tocar nada. */
   try{ await recuperarDelEspejo(); }catch(e){}
-  /* 2) Archivo vinculado en la nube. */
+  /* 2) Archivo vinculado en la nube: al abrir, primer paso preguntar si
+     sincronizar. El «Sí» pide el permiso del archivo con ese toque y trae
+     lo más reciente antes de trabajar; el «Ahora no» deja la app como está
+     y se puede sincronizar después desde Configuración. */
   try{
     const guardado = await idbSyncGet('syncFile');
     if(guardado){
       syncHandle = guardado; pintarEstadoSync();
-      if(await permisoArchivo('read', false)){
-        await leerArchivoSync(false);
-      } else if(pesoLocal()===0){
-        /* El navegador aún no da el permiso del archivo (lo pide con un
-           toque). Antes la app se quedaba en cero en silencio; ahora avisa
-           en pantalla y el primer toque en cualquier parte recupera los
-           datos del archivo. */
-        mostrarAvisoRecuperacion(true);
-        document.addEventListener('pointerdown', function primerToque(ev){
-          if(ev.target && ev.target.closest && ev.target.closest('#recoveryBanner')) return;
-          document.removeEventListener('pointerdown', primerToque);
-          if(pesoLocal()===0) recuperarDatosSync();
-        });
-      }
+      preguntarSincronizarAlAbrir();
     }
   }catch(e){}
 }
@@ -3726,7 +3725,7 @@ async function iniciarSync(){
 function clickById(id){ const el = $(id); if(el) el.click(); }
 function compartirTicketActual(){ compartirTicket(window.__tkCanvas, window.__tkTexto, window.__tkPhone); }
 function aplicarSyncPendiente(){ if(window.__syncPendiente){ aplicarDatosExternos(window.__syncPendiente, true); window.__syncPendiente = null; } closeModal(); toast('Archivo aplicado'); }
-const ACTIONS = { abrirSelectorTicket, actualizarServicioTicket, agregarStreamingCarrito, aplicarSyncPendiente, conservarLocalSync, aplicarEspejoPendiente, recuperarDelEspejoManual, asignarCarrito, borrarTodo, cambiarOpacidadFondo, cargarFondo, cerrarCola, clickById, closeModal, closeSidebar, cobrarGestion, cobrarRecarga, cobrarSim, compartirTicketActual, completarGestion, confirmarBorrarTodo, confirmarEliminarCliente, confirmarEliminarPorPagar, confirmarEliminarPrestamo, confirmarEliminarAbono, crearArchivoSync, crearArchivoSyncVacio, descargarArchivoSync, descargarTicketActual, elegirColorBanco, eliminarCliente, eliminarCuenta, eliminarGestion, eliminarInversion, eliminarMov, eliminarPorPagar, eliminarPrestamo, eliminarAbono, eliminarProd, eliminarRecarga, eliminarSim, eliminarTarjeta, enviarRecordatorioActual, exportarRespaldo, guardarCliente, guardarConfigNegocio, guardarCuenta, guardarGestion, guardarInversion, guardarMov, guardarOpciones, guardarPorPagar, guardarPrestamo, guardarAbono, ticketPrestamo, guardarPreciosStream, guardarPreciosTramites, guardarProd, guardarRecarga, guardarSim, generarTicketSeleccionado, guardarTarjeta, importarRespaldo, iniciarColaRecordatorios, marcarPagado, openCardModal, openClientModal, openCuentaModal, openInvModal, openMovModal, openPagarModal, openPrestamoModal, openAbonoModal, openPayModal, openProdModal, openRecargaModal, openSidebar, openSimModal, quitarCarrito, quitarFondo, recordarGestion, recordarRecarga, recordarSim, recuperarDatosSync, registrarPago, renderReporte, revisarRecargo, saltarRecordatorio, setDashTheme, showView, sincronizarAhora, solicitarTramite, subirArchivoSync, ticketCliente, ticketRecordatorio, toggleEditarPreciosStream, toggleEditarPreciosTramites, toggleMode, toggleModeFromSwitch, toggleThemeMenu, vaciarCarrito, verCobrar, verClientesTarjeta, verHistorial, verAbonos, vincularArchivoSync };
+const ACTIONS = { abrirSelectorTicket, actualizarServicioTicket, agregarStreamingCarrito, aplicarSyncPendiente, conservarLocalSync, aplicarEspejoPendiente, recuperarDelEspejoManual, asignarCarrito, borrarTodo, cambiarOpacidadFondo, cargarFondo, cerrarCola, clickById, closeModal, closeSidebar, cobrarGestion, cobrarRecarga, cobrarSim, compartirTicketActual, completarGestion, confirmarBorrarTodo, confirmarEliminarCliente, confirmarEliminarPorPagar, confirmarEliminarPrestamo, confirmarEliminarAbono, crearArchivoSync, crearArchivoSyncVacio, descargarArchivoSync, descargarTicketActual, elegirColorBanco, eliminarCliente, eliminarCuenta, eliminarGestion, eliminarInversion, eliminarMov, eliminarPorPagar, eliminarPrestamo, eliminarAbono, eliminarProd, eliminarRecarga, eliminarSim, eliminarTarjeta, enviarRecordatorioActual, exportarRespaldo, guardarCliente, guardarConfigNegocio, guardarCuenta, guardarGestion, guardarInversion, guardarMov, guardarOpciones, guardarPorPagar, guardarPrestamo, guardarAbono, ticketPrestamo, guardarPreciosStream, guardarPreciosTramites, guardarProd, guardarRecarga, guardarSim, generarTicketSeleccionado, guardarTarjeta, importarRespaldo, iniciarColaRecordatorios, marcarPagado, openCardModal, openClientModal, openCuentaModal, openInvModal, openMovModal, openPagarModal, openPrestamoModal, openAbonoModal, openPayModal, openProdModal, openRecargaModal, openSidebar, openSimModal, quitarCarrito, quitarFondo, recordarGestion, recordarRecarga, recordarSim, recuperarDatosSync, registrarPago, renderReporte, revisarRecargo, saltarRecordatorio, setDashTheme, showView, sincronizarAhora, sincronizarAlAbrir, solicitarTramite, subirArchivoSync, ticketCliente, ticketRecordatorio, toggleEditarPreciosStream, toggleEditarPreciosTramites, toggleMode, toggleModeFromSwitch, toggleThemeMenu, vaciarCarrito, verCobrar, verClientesTarjeta, verHistorial, verAbonos, vincularArchivoSync };
 function runAction(el){
   const name = el.getAttribute('data-act') || el.getAttribute('data-chg') || el.getAttribute('data-inp');
   const fn = name && ACTIONS[name];
