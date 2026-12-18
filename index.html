@@ -1155,7 +1155,7 @@ function registrarPago(id){
   persist(); renderAll(); closeModal();
   const qDespues = proximaCuotaPendiente(c);
   if(saldo(c)<=0) toast('¡Crédito liquidado! 🎉');
-  else if(qDespues && (Number(qDespues.abonado)||0) > 0) toast(`Abono registrado · faltan ${fmtMoney(faltaCuota(qDespues))} para completar el pago ${qDespues.numero}`);
+  else if(qDespues && (Number(qDespues.abonado)||0) > 0) toast(`Abono registrado · faltan ${fmtMoney(faltaCuota(qDespues) + recargo)} para completar el pago ${qDespues.numero}`);
   else toast('Pago registrado');
   mostrarTicketPago(c, monto, recargo, fecha, q ? q.numero : null);
 }
@@ -1481,8 +1481,11 @@ function datosTicketCliente(c, opts){
     const prox = proximaCuotaPendiente(c);
     /* Abono parcial: el pago no completó la cuota (o, sin cuotas, no
        liquidó el saldo). El ticket lo dice: hiciste un abono de $X,
-       te falta $Y para completar el pago #N. */
+       te falta $Y para completar el pago #N. Si se marcó recargo, lo
+       que falta lo incluye (p. ej. $420 de mensualidad + $600 de
+       recargo = faltan $1,020). */
     const abonoParcial = (kind==='azul' || kind==='naranja') ? abonoParcialDe(c, numero) : null;
+    if(abonoParcial && opts.recargo) abonoParcial.falta = Math.round((abonoParcial.falta + opts.recargo) * 100) / 100;
     return {
       nombre:c.name, servicio:c.service||'', banco,
       /* El monto explícito del flujo (p. ej. pago parcial de $500 o la cuota
@@ -1538,7 +1541,9 @@ function dibujarTicketCliente(c, opts){
     pct = Math.min(100, Math.round((d.abonado/totalPlan)*100));
     if(tm === 1) progresoTxt = `${fmtMoney(d.abonado)} de ${fmtMoney(totalPlan)}`;
   }
-  const mostrarTot = esMorado ? totalPlan : total;
+  /* En abono parcial la caja dice ABONO RECIBIDO: solo el abono, sin
+     sumarle el recargo (el recargo ya va en el desglose). */
+  const mostrarTot = esMorado ? totalPlan : parcial ? d.monto : total;
   const negocio = (settings.nombreNegocio || 'Servicios Digitales').toUpperCase();
   const box = (bx, by, bw, bh, line, tint)=>{ x.beginPath(); x.roundRect(bx, by, bw, bh, 14); x.fillStyle = tint; x.fill(); x.strokeStyle = line; x.lineWidth = 1.5; x.stroke(); };
   let y = 32;
@@ -2281,8 +2286,9 @@ function textoWhatsAppCliente(c, kind, d){
   let msg;
   if(kind==='morado') msg = `🎉 ¡Felicidades, ${c.name}! Tu crédito de ${c.service} quedó liquidado con tu último pago de ${fmtMoney(monto)}. ¡Gracias por tu confianza! — ${negocio}`;
   else if((kind==='azul' || kind==='naranja') && c.msi && q && (Number(q.abonado)||0) > 0 && faltaCuota(q) > 0)
-    /* Abono parcial: el pago no completó la cuota actual. */
-    msg = `✅ Hola ${c.name}, hiciste un abono de ${c.service} por ${fmtMoney(monto)}. Te falta ${fmtMoney(faltaCuota(q))} para completar el pago ${q.numero} de ${c.msi}. ¡Gracias! — ${negocio}`;
+    /* Abono parcial: el pago no completó la cuota actual. Si se marcó
+       recargo, lo que falta lo incluye. */
+    msg = `✅ Hola ${c.name}, hiciste un abono de ${c.service} por ${fmtMoney(monto)}. Te falta ${fmtMoney(faltaCuota(q) + ((d && d.recargo) || 0))} para completar el pago ${q.numero} de ${c.msi}. ¡Gracias! — ${negocio}`;
   else if((kind==='azul' || kind==='naranja') && !c.msi && saldo(c) > 0)
     msg = `✅ Hola ${c.name}, hiciste un abono de ${c.service} por ${fmtMoney(monto)}. Te falta ${fmtMoney(saldo(c))} para completar tu pago. ¡Gracias! — ${negocio}`;
   else if(kind==='azul' || kind==='naranja') msg = `✅ Hola ${c.name}, recibimos tu pago de ${c.service} por ${fmtMoney(monto)}. ¡Gracias! — ${negocio}`;
