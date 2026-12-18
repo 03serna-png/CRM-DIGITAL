@@ -854,18 +854,31 @@ function closeSidebar(){ $('sidebar').classList.remove('open'); $('scrim').class
 function saldo(c){ return Math.max(0, (Number(c.amount)||0) - (Number(c.paid)||0)); }
 function getCuotas(c){
   if(!c.msi || c.msi<=0) return null;
-  if(c.cuotas && c.cuotas.length===c.msi) return c.cuotas;
-  const monto = Math.round((c.amount / c.msi) * 100) / 100;
-  const base = new Date((c.due || hoyISO()) + 'T00:00:00');
-  const cuotasPagadas = Math.min(c.msi, Math.floor(((Number(c.paid)||0) + 0.01) / monto));
-  const cuotas = [];
-  for(let i=0;i<c.msi;i++){
-    const d = new Date(base); d.setMonth(d.getMonth()+i);
-    cuotas.push({numero:i+1, monto, vence:d.toISOString().slice(0,10), pagada:i<cuotasPagadas, fechaPago:null});
+  if(!c.cuotas || c.cuotas.length!==c.msi){
+    const monto = Math.round((c.amount / c.msi) * 100) / 100;
+    const base = new Date((c.due || hoyISO()) + 'T00:00:00');
+    const cuotas = [];
+    for(let i=0;i<c.msi;i++){
+      const d = new Date(base); d.setMonth(d.getMonth()+i);
+      cuotas.push({numero:i+1, monto, vence:d.toISOString().slice(0,10), pagada:false, fechaPago:null, abonado:0});
+    }
+    c.cuotas = cuotas;
   }
-  c.cuotas = cuotas;
-  return cuotas;
+  /* Los abonos se acumulan: lo pagado (c.paid) se reparte en orden entre
+     las cuotas. Una cuota queda pagada solo cuando sus abonos la completan;
+     si el cliente abonó una parte, la cuota sigue pendiente con su
+     `abonado` y lo que falta es monto − abonado. */
+  let resto = Math.min(Number(c.paid)||0, Number(c.amount)||0);
+  c.cuotas.forEach(q=>{
+    q.abonado = Math.round(Math.max(0, Math.min(q.monto, resto)) * 100) / 100;
+    resto = Math.round((resto - q.abonado) * 100) / 100;
+    q.pagada = q.abonado >= q.monto - 0.009;
+  });
+  if(saldo(c)<=0) c.cuotas.forEach(q=>{ q.abonado = q.monto; q.pagada = true; });
+  return c.cuotas;
 }
+/* Lo que falta para completar una cuota (descontando abonos ya hechos). */
+function faltaCuota(q){ return q ? Math.max(0, Math.round((q.monto - (Number(q.abonado)||0)) * 100) / 100) : 0; }
 function proximaCuotaPendiente(c){ const q = getCuotas(c); return q ? (q.find(x=>!x.pagada)||null) : null; }
 function effectiveDue(c){ const q = proximaCuotaPendiente(c); return q ? q.vence : c.due; }
 function statusFor(c){
@@ -1035,7 +1048,7 @@ function openClientModal(id){
     const cuotas = getCuotas(c);
     if(cuotas){
       historial = `<div class="field" style="margin-top:16px"><label>Historial de pagos</label>` + cuotas.map(q=>
-        `<div class="pending-item"><div class="grow">Pago ${q.numero}/${c.msi} · ${fmtMoney(q.monto)}</div><span class="pill ${q.pagada?'ok':'warn'}">${q.pagada?'Pagado'+(q.fechaPago?' · '+q.fechaPago:''):'Vence '+q.vence}</span></div>`).join('') + `</div>`;
+        `<div class="pending-item"><div class="grow">Pago ${q.numero}/${c.msi} · ${fmtMoney(q.monto)}${!q.pagada && (Number(q.abonado)||0)>0?` · abonado ${fmtMoney(q.abonado)}, faltan ${fmtMoney(faltaCuota(q))}`:''}</div><span class="pill ${q.pagada?'ok':'warn'}">${q.pagada?'Pagado'+(q.fechaPago?' · '+q.fechaPago:''):'Vence '+q.vence}</span></div>`).join('') + `</div>`;
     } else if((c.pagos||[]).length){
       historial = `<div class="field" style="margin-top:16px"><label>Historial de pagos</label>` + c.pagos.map(p=>
         `<div class="pending-item"><div class="grow">${fmtMoney(p.monto)}${p.recargo?` + recargo ${fmtMoney(p.recargo)}`:''} · ${fmtFecha(p.fecha)}</div><span class="pill ok">Pagado</span></div>`).join('') + `</div>`;
@@ -1083,7 +1096,7 @@ function verHistorial(id){
   const c = findClient(id); if(!c) return;
   const cuotas = getCuotas(c);
   const pagosHtml = (c.pagos||[]).length ? c.pagos.map(p=>`<div class="pending-item"><div class="grow"><div class="pending-name">${fmtMoney(p.monto)}${p.recargo?` <span class="pill warn">+ recargo ${fmtMoney(p.recargo)}</span>`:''}</div><div class="pending-meta">Pagado el ${fmtFecha(p.fecha)}${p.cuota?` · Pago ${p.cuota}/${c.msi}`:''}</div></div></div>`).join('') : '<p class="muted small">Sin pagos registrados.</p>';
-  const cuotasHtml = cuotas ? '<div class="mt"><b>Cuotas</b>' + cuotas.map(q=>`<div class="pending-item"><div class="grow">Pago ${q.numero}/${c.msi} · ${fmtMoney(q.monto)}</div><span class="pill ${q.pagada?'ok':(daysUntil(q.vence)<0?'danger':'warn')}">${q.pagada?'Pagada · '+fmtFecha(q.fechaPago||q.vence):'Vence '+fmtFecha(q.vence)}</span></div>`).join('') + '</div>' : '';
+  const cuotasHtml = cuotas ? '<div class="mt"><b>Cuotas</b>' + cuotas.map(q=>`<div class="pending-item"><div class="grow">Pago ${q.numero}/${c.msi} · ${fmtMoney(q.monto)}${!q.pagada && (Number(q.abonado)||0)>0?` · abonado ${fmtMoney(q.abonado)}, faltan ${fmtMoney(faltaCuota(q))}`:''}</div><span class="pill ${q.pagada?'ok':(daysUntil(q.vence)<0?'danger':'warn')}">${q.pagada?'Pagada · '+fmtFecha(q.fechaPago||q.vence):'Vence '+fmtFecha(q.vence)}</span></div>`).join('') + '</div>' : '';
   openModal(`<h3>🧾 ${esc(c.name)}</h3>
     <p class="small muted">${esc(c.service||'')} · Total ${fmtMoney(c.amount)} · Pagado ${fmtMoney(c.paid)} · Saldo ${fmtMoney(saldo(c))}</p>
     <b>Historial de pagos</b>${pagosHtml}${cuotasHtml}
@@ -1094,10 +1107,14 @@ function verHistorial(id){
 function openPayModal(id){
   const c = findClient(id); if(!c){ toast('No encontré ese cliente, intenta recargar la página'); return; }
   const q = proximaCuotaPendiente(c);
-  const sugerido = q ? q.monto : saldo(c);
+  /* Se sugiere solo lo que falta de la cuota: si ya hubo un abono parcial,
+     no se vuelve a pedir la mensualidad completa. */
+  const sugerido = q ? faltaCuota(q) : saldo(c);
+  const abonoPrevio = q && (Number(q.abonado)||0) > 0 ? ` · Ya abonó ${fmtMoney(q.abonado)}, faltan ${fmtMoney(faltaCuota(q))} de esta mensualidad` : '';
   openModal(`
     <h3>💵 Registrar pago — ${esc(c.name)}</h3>
-    <p class="small muted">${esc(c.service||'')}${q?` · Pago ${q.numero}/${c.msi} de ${fmtMoney(q.monto)}`:''} · Saldo ${fmtMoney(saldo(c))}</p>
+    <p class="small muted">${esc(c.service||'')}${q?` · Pago ${q.numero}/${c.msi} de ${fmtMoney(q.monto)}`:''}${abonoPrevio} · Saldo ${fmtMoney(saldo(c))}</p>
+    <p class="small muted">Si no te pagaron completo, escribe nomás lo que te abonaron: se acumula y el ticket dice cuánto falta.</p>
     <div class="grid2">
       <div class="field"><label>Monto del pago</label><input id="pMonto" type="number" min="0" step="0.01" value="${sugerido}" data-inp="revisarRecargo" data-a1="${id}" /></div>
       <div class="field"><label>Fecha real del pago</label><input id="pFecha" type="date" value="${hoyISO()}" data-inp="revisarRecargo" data-a1="${id}" /></div>
@@ -1129,18 +1146,17 @@ function registrarPago(id){
   c.pagos = c.pagos || [];
   c.pagos.push({fecha, monto, recargo, cuota: q ? q.numero : null});
   c.paid = Math.round(((Number(c.paid)||0) + monto) * 100) / 100;
-  if(c.msi && c.cuotas){
-    let restante = monto;
-    for(const cuota of c.cuotas){
-      if(cuota.pagada) continue;
-      restante -= cuota.monto;
-      if(restante >= -0.009){ cuota.pagada = true; cuota.fechaPago = fecha; }
-      if(restante < 0.009) break;
-    }
-    if(saldo(c)<=0) c.cuotas.forEach(x=>{ if(!x.pagada){ x.pagada=true; x.fechaPago=fecha; } });
+  /* getCuotas reparte lo pagado entre las cuotas: un abono parcial se
+     acumula en la cuota actual y solo se marca pagada al completarla. */
+  if(c.msi){
+    const antes = q ? q.numero : null;
+    getCuotas(c).forEach(x=>{ if(x.pagada && !x.fechaPago && antes!=null && x.numero>=antes) x.fechaPago = fecha; });
   }
   persist(); renderAll(); closeModal();
-  toast(saldo(c)<=0 ? '¡Crédito liquidado!' : 'Pago registrado');
+  const qDespues = proximaCuotaPendiente(c);
+  if(saldo(c)<=0) toast('¡Crédito liquidado! 🎉');
+  else if(qDespues && (Number(qDespues.abonado)||0) > 0) toast(`Abono registrado · faltan ${fmtMoney(faltaCuota(qDespues))} para completar el pago ${qDespues.numero}`);
+  else toast('Pago registrado');
   mostrarTicketPago(c, monto, recargo, fecha, q ? q.numero : null);
 }
 
@@ -1153,11 +1169,14 @@ const CL_THEME = {
   azul:     {a:'#3d9bff', a2:'#b4d6ff', bg1:'#082457', bg2:'#030c26', bd:'#2b7cf0', line:'rgba(61,155,255,.55)', tint:'rgba(61,155,255,.08)',  glow:'rgba(61,155,255,.6)',   pillBg:'rgba(61,155,255,.16)'},
   amarillo: {a:'#ffc61f', a2:'#ffe9a8', bg1:'#2e2300', bg2:'#110c00', bd:'#e3ab00', line:'rgba(255,198,31,.5)',  tint:'rgba(255,198,31,.07)',  glow:'rgba(255,198,31,.55)',  pillBg:'rgba(255,198,31,.16)'},
   rojo:     {a:'#ff4d5e', a2:'#ffb7be', bg1:'#38090f', bg2:'#140306', bd:'#e02f40', line:'rgba(255,77,94,.55)',  tint:'rgba(255,77,94,.08)',   glow:'rgba(255,77,94,.6)',    pillBg:'rgba(255,77,94,.16)'},
-  morado:   {a:'#c460ff', a2:'#e6bfff', bg1:'#2d0c52', bg2:'#0f0422', bd:'#a550f0', line:'rgba(196,96,255,.55)', tint:'rgba(196,96,255,.09)',  glow:'rgba(196,96,255,.6)',   pillBg:'rgba(196,96,255,.18)'}
+  morado:   {a:'#c460ff', a2:'#e6bfff', bg1:'#2d0c52', bg2:'#0f0422', bd:'#a550f0', line:'rgba(196,96,255,.55)', tint:'rgba(196,96,255,.09)',  glow:'rgba(196,96,255,.6)',   pillBg:'rgba(196,96,255,.18)'},
+  /* Naranja quemado: abono parcial (no completó la mensualidad). */
+  naranja:  {a:'#f07d2b', a2:'#ffc79a', bg1:'#3a1a05', bg2:'#170a02', bd:'#cc5500', line:'rgba(240,125,43,.55)', tint:'rgba(240,125,43,.08)',  glow:'rgba(240,125,43,.55)',  pillBg:'rgba(240,125,43,.16)'}
 };
 const TK_KIND_CONFIG = {
   verde:    {ic:'bell',      t1:'RECORDATORIO DE', t2:'PAGO',              bannerLabel:'MENSUALIDAD A PAGAR', pillIcon:'warn',  pillStyle:'warn',   pillText:'PENDIENTE DE PAGO', montoIcon:'💰', montoLabel:'TOTAL A PAGAR',  fechaLabel:'PAGAR ANTES DEL',       emitidoLabel:'Emitido el',            footIc:'warn',      footT:'¡Recuerda pagar!',          footS:'para mantener al corriente tu cuenta.', fb:'red'},
   azul:     {ic:'check',     t1:'COMPROBANTE DE',  t2:'PAGO REALIZADO',    bannerLabel:'MENSUALIDAD PAGADA',  pillIcon:'check', pillStyle:'accent', pillText:'PAGO REALIZADO',    montoIcon:'🪙', montoLabel:'TOTAL PAGADO',   fechaLabel:'PRÓXIMO PAGO',          emitidoLabel:'Pagado el',             footIc:'thumbs',    footT:'¡Gracias por tu pago!',     footS:'Tu confianza nos motiva.',              fb:'accent'},
+  naranja:  {ic:'check',     t1:'COMPROBANTE DE',  t2:'ABONO',             bannerLabel:'ABONO A LA MENSUALIDAD', pillIcon:'check', pillStyle:'accent', pillText:'ABONO REGISTRADO', montoIcon:'🪙', montoLabel:'ABONO RECIBIDO',  fechaLabel:'FECHA LÍMITE',        emitidoLabel:'Pagado el',             footIc:'thumbs',    footT:'¡Gracias por tu abono!',    footS:'Tu confianza nos motiva.',              fb:'accent'},
   amarillo: {ic:'hourglass', t1:'PAGO PRÓXIMO A',  t2:'VENCER',            bannerLabel:'MENSUALIDAD A PAGAR', pillIcon:'warn',  pillStyle:'solid',  pillText:'',                  montoIcon:'💰', montoLabel:'TOTAL A PAGAR',  fechaLabel:'FECHA LÍMITE',          emitidoLabel:'Emitido el',            footIc:'stopwatch', footT:'¡No lo dejes para después!',footS:'Evita recargos y mantén tu cuenta al corriente.', fb:'accent'},
   rojo:     {ic:'xmark',     t1:'PAGO',            t2:'VENCIDO',           bannerLabel:'MENSUALIDAD VENCIDA', pillIcon:'warn',  pillStyle:'warn',   pillText:'PAGO VENCIDO',      montoIcon:'💰', montoLabel:'ADEUDO ACTUAL',  fechaLabel:'FECHA DE VENCIMIENTO',  emitidoLabel:'Fecha de vencimiento',  footIc:'warn',      footT:'Regulariza tu cuenta',      footS:'para evitar recargos adicionales.',     fb:'red'},
   morado:   {ic:'trophy',    t1:'¡FELICIDADES!',   t2:'CRÉDITO LIQUIDADO', bannerLabel:'PLAN COMPLETADO',     pillIcon:'heart', pillStyle:'accent', pillText:'CRÉDITO LIQUIDADO', montoIcon:'🪙', montoLabel:'TOTAL PAGADO',   fechaLabel:'PLAN FINALIZADO',       emitidoLabel:'Liquidado el',          footIc:'heart',     footT:'Gracias por tu confianza',  footS:'Esperamos seguir siendo parte de tus próximos proyectos.', fb:'accent'}
@@ -1429,6 +1448,20 @@ function tkProductImg(x, nombre, cx, cy){
   }
   x.restore();
 }
+/* Si el último pago fue un abono parcial (no completó la cuota, o sin
+   cuotas no liquidó el saldo), devuelve cuánto falta y de qué pago.
+   Esos tickets van en naranja quemado, no en azul. */
+function abonoParcialDe(c, cuotaNumero){
+  if(saldo(c)<=0) return null;
+  const cuotas = getCuotas(c);
+  if(cuotas){
+    const q = cuotaNumero!=null ? cuotas.find(x=>x.numero===cuotaNumero) : proximaCuotaPendiente(c);
+    if(q && !q.pagada && (Number(q.abonado)||0) > 0 && faltaCuota(q) > 0)
+      return {falta: faltaCuota(q), numero: q.numero, abonadoCuota: Number(q.abonado)||0};
+    return null;
+  }
+  return {falta: saldo(c), numero: 1, abonadoCuota: Number(c.paid)||0};
+}
 function datosTicketCliente(c, opts){
   opts = opts || {};
   const kind = opts.kind || ticketKind(c);
@@ -1436,7 +1469,7 @@ function datosTicketCliente(c, opts){
   const tm = cuotas ? (c.msi || cuotas.length) : 1;
   const tarjeta = c.card ? cards.find(k=>Number(k.id)===Number(c.card)) : null;
   const banco = tarjeta ? `${tarjeta.bank||''} ${tarjeta.name||''}`.trim() : '';
-  if(kind==='azul' || kind==='morado'){
+  if(kind==='azul' || kind==='naranja' || kind==='morado'){
     const pagos = c.pagos || [];
     const ultimo = pagos[pagos.length-1];
     /* La cuota del ticket: la que indica el flujo que lo generó (cuotaNumero),
@@ -1446,6 +1479,10 @@ function datosTicketCliente(c, opts){
     if(!numero || numero<1) numero = 1;
     const qPagada = cuotas ? cuotas.find(q=>q.numero===numero) : null;
     const prox = proximaCuotaPendiente(c);
+    /* Abono parcial: el pago no completó la cuota (o, sin cuotas, no
+       liquidó el saldo). El ticket lo dice: hiciste un abono de $X,
+       te falta $Y para completar el pago #N. */
+    const abonoParcial = (kind==='azul' || kind==='naranja') ? abonoParcialDe(c, numero) : null;
     return {
       nombre:c.name, servicio:c.service||'', banco,
       /* El monto explícito del flujo (p. ej. pago parcial de $500 o la cuota
@@ -1454,14 +1491,18 @@ function datosTicketCliente(c, opts){
       fecha: kind==='morado' ? (opts.fechaPago || hoyISO()) : (prox ? prox.vence : (qPagada ? qPagada.vence : (c.due || hoyISO()))),
       emitido: opts.fechaPago || hoyISO(),
       numero, totalMeses: tm, recargo: opts.recargo || 0, diasRestantes: 0,
-      abonado: Number(c.paid)||0, totalPlan: Number(c.amount)||0
+      abonado: Number(c.paid)||0, totalPlan: Number(c.amount)||0, abonoParcial,
+      /* Total de la mensualidad (para el desglose del ticket de abono). */
+      cuotaTotal: qPagada ? qPagada.monto : (tm>1 ? Math.round((Number(c.amount)||0)/tm*100)/100 : Number(c.amount)||0)
     };
   }
   const q = (opts.cuotaNumero!=null && cuotas) ? (cuotas.find(x=>x.numero===opts.cuotaNumero) || proximaCuotaPendiente(c)) : proximaCuotaPendiente(c);
   const dd = daysUntil(effectiveDue(c));
   return {
     nombre:c.name, servicio:c.service||'', banco,
-    monto: opts.monto!=null ? opts.monto : (q ? q.monto : saldo(c)),
+    /* Recordatorio: se pide solo lo que falta de la cuota, descontando
+       abonos parciales ya hechos. */
+    monto: opts.monto!=null ? opts.monto : (q ? faltaCuota(q) : saldo(c)),
     fecha: effectiveDue(c) || hoyISO(),
     emitido: hoyISO(),
     numero: q ? q.numero : 1, totalMeses: tm,
@@ -1486,13 +1527,16 @@ function dibujarTicketCliente(c, opts){
   const total = d.monto + recargo;
   const totalPlan = d.totalPlan || d.monto * tm;
   const dias = d.diasRestantes || 0;
-  const esMorado = kind==='morado', esAzul = kind==='azul', esRojo = kind==='rojo', esAmarillo = kind==='amarillo';
-  const pagosYaHechos = esMorado ? tm : esAzul ? numero : Math.max(0, numero-1);
+  const esMorado = kind==='morado', esAzul = kind==='azul' || kind==='naranja', esRojo = kind==='rojo', esAmarillo = kind==='amarillo';
+  /* Abono parcial: la cuota aún no se completa, así que no cuenta como
+     pagada y el avance se mide por lo abonado del plan. */
+  const parcial = esAzul && d.abonoParcial ? d.abonoParcial : null;
+  const pagosYaHechos = esMorado ? tm : parcial ? Math.max(0, numero-1) : esAzul ? numero : Math.max(0, numero-1);
   let pct = tm ? Math.round((pagosYaHechos/tm)*100) : 0;
   let progresoTxt = `${pagosYaHechos} de ${tm} pagados`;
-  if(d.abonado !== undefined && tm === 1 && totalPlan > 0){
+  if(d.abonado !== undefined && totalPlan > 0 && (tm === 1 || parcial)){
     pct = Math.min(100, Math.round((d.abonado/totalPlan)*100));
-    progresoTxt = `${fmtMoney(d.abonado)} de ${fmtMoney(totalPlan)}`;
+    if(tm === 1) progresoTxt = `${fmtMoney(d.abonado)} de ${fmtMoney(totalPlan)}`;
   }
   const mostrarTot = esMorado ? totalPlan : total;
   const negocio = (settings.nombreNegocio || 'Servicios Digitales').toUpperCase();
@@ -1559,14 +1603,15 @@ function dibujarTicketCliente(c, opts){
 
   /* Banner: mensualidad y sello */
   const bannerDeLines = esMorado ? ['Todas las mensualidades pagadas'] : [`Mensualidad ${numero} de ${tm}`, mesLabel];
-  const pillText = esAmarillo ? `VENCE EN ${dias} DÍA${dias===1?'':'S'}` : cfg.pillText;
+  const bannerLabel = parcial ? (tm>1 ? 'ABONO A LA MENSUALIDAD' : 'ABONO REGISTRADO') : cfg.bannerLabel;
+  const pillText = parcial ? 'ABONO REGISTRADO' : esAmarillo ? `VENCE EN ${dias} DÍA${dias===1?'':'S'}` : cfg.pillText;
   x.font = `900 15px ${F}`;
   const pillW = 18 + 8 + x.measureText(pillText).width + 20;
   const bannerH = 12 + 15 + 46 + bannerDeLines.length*17 + 10 + 35 + 12;
   box(IX, y, IW, bannerH, th.line, th.tint);
   let by = y + 12;
   x.textAlign = 'center'; x.fillStyle = '#fff'; x.font = `600 11.5px ${F}`;
-  x.fillText(cfg.bannerLabel, CX, by+11); by += 17;
+  x.fillText(bannerLabel, CX, by+11); by += 17;
   x.fillStyle = th.a; x.font = `900 40px ${F}`;
   x.save(); x.shadowColor = th.glow; x.shadowBlur = 12;
   x.fillText(`${numero} / ${tm}`, CX, by+40); x.restore(); by += 46;
@@ -1590,20 +1635,22 @@ function dibujarTicketCliente(c, opts){
   box(IX, y, halfW, row2H, th.line, th.tint);
   box(IX+halfW+10, y, halfW, row2H, th.line, th.tint);
   const mCx = IX + halfW/2;
+  const montoLabel = parcial ? 'ABONO RECIBIDO' : cfg.montoLabel;
   x.font = `600 10.5px ${F}`;
-  const mLabW = 16 + 6 + x.measureText(cfg.montoLabel).width;
+  const mLabW = 16 + 6 + x.measureText(montoLabel).width;
   x.textAlign = 'left'; x.fillStyle = '#fff'; x.font = `16px ${F}`;
   x.fillText(cfg.montoIcon, mCx - mLabW/2, y+24);
-  x.font = `600 10.5px ${F}`; x.fillText(cfg.montoLabel, mCx - mLabW/2 + 22, y+23);
+  x.font = `600 10.5px ${F}`; x.fillText(montoLabel, mCx - mLabW/2 + 22, y+23);
   x.textAlign = 'center'; x.fillStyle = th.a; x.font = `900 25px ${F}`;
   x.save(); x.shadowColor = th.glow; x.shadowBlur = 8;
   x.fillText(fmtMoney(mostrarTot), mCx, y+62); x.restore();
   x.fillStyle = th.a2; x.font = `400 11px ${F}`; x.fillText('MXN', mCx, y+78);
   const fCx = IX + halfW + 10 + halfW/2;
+  const fechaLabel = parcial ? 'FECHA LÍMITE' : cfg.fechaLabel;
   x.font = `600 10.5px ${F}`;
-  let fLabW = 22 + 6 + x.measureText(cfg.fechaLabel).width;
+  let fLabW = 22 + 6 + x.measureText(fechaLabel).width;
   const fLabSize = fLabW > halfW - 8 ? 9 : 10.5;
-  if(fLabSize !== 10.5){ x.font = `600 ${fLabSize}px ${F}`; fLabW = 22 + 6 + x.measureText(cfg.fechaLabel).width; }
+  if(fLabSize !== 10.5){ x.font = `600 ${fLabSize}px ${F}`; fLabW = 22 + 6 + x.measureText(fechaLabel).width; }
   const calX = fCx - fLabW/2, calY = y + 9;
   x.beginPath(); x.roundRect(calX, calY, 22, 22, 4); x.fillStyle = '#f1f1f1'; x.fill();
   x.beginPath(); x.roundRect(calX, calY, 22, 9, 4); x.fillStyle = '#e53946'; x.fill();
@@ -1611,7 +1658,7 @@ function dibujarTicketCliente(c, opts){
   x.textAlign = 'center'; x.fillStyle = '#222'; x.font = `800 11px ${F}`;
   x.fillText(String(f.dia), calX+11, calY+19);
   x.textAlign = 'left'; x.fillStyle = '#fff'; x.font = `600 ${fLabSize}px ${F}`;
-  x.fillText(cfg.fechaLabel, calX+28, y+23);
+  x.fillText(fechaLabel, calX+28, y+23);
   x.textAlign = 'center';
   if(esMorado){
     x.fillStyle = '#fff'; x.font = `900 22px ${F}`; x.fillText('—', fCx, y+62);
@@ -1633,25 +1680,30 @@ function dibujarTicketCliente(c, opts){
   x.fillText('#', dx+12, y+48); x.fillText('MES', dx+62, y+48); x.fillText('MENSUALIDAD', dx+140, y+48); x.fillText('INTERÉS', dx+207, y+48);
   x.textAlign = 'right'; x.fillText('SUBTOTAL', dx+dw, y+48);
   x.beginPath(); x.moveTo(dx, y+54); x.lineTo(dx+dw, y+54); x.strokeStyle = th.line; x.lineWidth = 1; x.stroke();
+  /* Abono parcial: el desglose dice el total del mes (la mensualidad
+     completa) y abajo cuánto se abonó. El mensaje ya dice cuánto falta. */
+  const desMonto = parcial ? (d.cuotaTotal || d.monto) : d.monto;
   x.font = `400 10px ${F}`; x.fillStyle = '#fff'; x.textAlign = 'center';
-  x.fillText(String(numero), dx+12, y+67); x.fillText(mesCorto, dx+62, y+67); x.fillText(fmtMoney(d.monto), dx+140, y+67); x.fillText(recargo ? fmtMoney(recargo) : '—', dx+207, y+67);
-  x.textAlign = 'right'; x.fillText(fmtMoney(total), dx+dw, y+67);
+  x.fillText(String(numero), dx+12, y+67); x.fillText(mesCorto, dx+62, y+67); x.fillText(fmtMoney(desMonto), dx+140, y+67); x.fillText(recargo ? fmtMoney(recargo) : '—', dx+207, y+67);
+  x.textAlign = 'right'; x.fillText(fmtMoney(parcial ? desMonto + recargo : total), dx+dw, y+67);
   x.beginPath(); x.moveTo(dx, y+72); x.lineTo(dx+dw, y+72); x.stroke();
   x.font = `800 10px ${F}`; x.fillStyle = th.a; x.textAlign = 'left';
-  x.fillText('TOTALES', dx, y+85);
-  x.textAlign = 'center'; x.fillText(fmtMoney(esMorado ? totalPlan : d.monto), dx+140, y+85); x.fillText(recargo ? fmtMoney(recargo) : '—', dx+207, y+85);
-  x.textAlign = 'right'; x.fillText(fmtMoney(esMorado ? totalPlan : total), dx+dw, y+85);
+  x.fillText(parcial ? 'ABONO RECIBIDO' : 'TOTALES', dx, y+85);
+  x.textAlign = 'center'; x.fillText(fmtMoney(parcial ? d.monto : esMorado ? totalPlan : d.monto), dx+140, y+85); x.fillText(parcial ? '—' : recargo ? fmtMoney(recargo) : '—', dx+207, y+85);
+  x.textAlign = 'right'; x.fillText(fmtMoney(parcial ? d.monto : esMorado ? totalPlan : total), dx+dw, y+85);
   y += desH + 10;
 
   /* Caja de fecha (mensaje) */
   if(!esMorado){
     const fbRed = cfg.fb==='red';
     const fbl = fbRed ? 'rgba(239,68,68,.65)' : th.line, fbt = fbRed ? 'rgba(239,68,68,.13)' : th.tint, fbc = fbRed ? '#ff8b90' : th.a2;
-    const fechaMsg = esRojo ? 'Este pago está vencido'
+    const fechaMsg = parcial ? (tm>1 ? `Te falta ${fmtMoney(parcial.falta)} para completar el pago ${parcial.numero}` : `Te falta ${fmtMoney(parcial.falta)} para completar tu pago`)
+      : esRojo ? 'Este pago está vencido'
       : esAmarillo ? `Faltan ${dias} día${dias===1?'':'s'} para el vencimiento`
       : esAzul ? `Tu próximo pago es el ${f.dia} de ${f.mesCap}`
       : `Paga antes del ${f.dia} de ${f.mesCap}`;
-    const fechaSub = esRojo ? 'Comunícate para regularizar tu cuenta.' : esAmarillo ? 'Realiza tu pago a tiempo.' : esAzul ? 'Te esperamos.' : 'Evita recargos por mora.';
+    const fechaSub = parcial ? `Hiciste un abono de ${fmtMoney(d.monto)}.`
+      : esRojo ? 'Comunícate para regularizar tu cuenta.' : esAmarillo ? 'Realiza tu pago a tiempo.' : esAzul ? 'Te esperamos.' : 'Evita recargos por mora.';
     x.font = `700 14px ${F}`;
     const msgLines = tkLines(x, fechaMsg, 246);
     const fbH = 24 + Math.max(50, msgLines.length*18 + 19);
@@ -1682,6 +1734,7 @@ function dibujarTicketCliente(c, opts){
   y = barY + 12;
   let progMsg = '', progIc = 'checkcircle';
   if(esMorado) progMsg = '';
+  else if(parcial) progMsg = tm>1 ? `Ya abonaste ${fmtMoney(parcial.abonadoCuota)} de esta mensualidad.` : `Ya abonaste ${fmtMoney(d.abonado)} de ${fmtMoney(totalPlan)}.`;
   else if(esAzul) progMsg = '¡Vas muy bien! Continúa con tus pagos.';
   else if(pagosYaHechos===0){ progMsg = `Aún no llevas pagos. Faltan ${tm} por pagar.`; progIc = 'warn'; }
   else progMsg = `Llevas ${pagosYaHechos} pago(s). Faltan ${tm-pagosYaHechos} por pagar.`;
@@ -1820,10 +1873,10 @@ function montoTicket(c, estado){
       const pagadas = cuotas.filter(q=>q.pagada);
       if(pagadas.length) return pagadas[pagadas.length-1].monto;
       const q = proximaCuotaPendiente(c);
-      return q ? q.monto : cuotas[cuotas.length-1].monto;
+      return q ? faltaCuota(q) : cuotas[cuotas.length-1].monto;
     }
     const q = proximaCuotaPendiente(c);
-    if(q) return q.monto;
+    if(q) return faltaCuota(q);
     return cuotas[cuotas.length-1].monto;
   }
   if(estado==='pagado') return total;
@@ -1844,6 +1897,7 @@ function datosTicketNuevo(c, opts){
   if(esTramite(servicio)) recargo = 0;
   else if(estado==='pendiente' && dias>PLAZO_PAGO_DIAS) recargo = Math.round(monto*0.10*100)/100;
   return {estado, servicio, banco, monto, recargo, total:monto+recargo,
+    cuotaNumero: opts.cuotaNumero!=null ? opts.cuotaNumero : null,
     fechaAplicacion, fechaLimite, fechaEnvio:hoyISO(),
     folio:(estado==='pagado' ? 'SD-PAG-' : 'SD-PEND-') + String(c.id||'').padStart(5,'0')};
 }
@@ -1859,8 +1913,8 @@ function textoTicketPorServicio(c, d){
   }
   /* Genérico: el texto de WhatsApp usa los mismos datos del ticket (d),
      para que el monto del texto y el del canvas nunca difieran. Pagado con
-     saldo 0 es liquidación (morado), no un pago azul normal. */
-  return textoWhatsAppCliente(c, d.estado==='pagado' ? (saldo(c)<=0 ? 'morado' : 'azul') : ticketKind(c), d);
+     saldo 0 es liquidación (morado); abono parcial es naranja quemado. */
+  return textoWhatsAppCliente(c, d.estado==='pagado' ? (saldo(c)<=0 ? 'morado' : (abonoParcialDe(c, d.cuotaNumero) ? 'naranja' : 'azul')) : ticketKind(c), d);
 }
 function ticketParaCliente(c, opts){
   opts = opts || {};
@@ -1869,10 +1923,11 @@ function ticketParaCliente(c, opts){
   if(esTramite(d.servicio)) canvas = dibujarTicketTramite(c, opts);
   else if(esStreaming(d.servicio)) canvas = dibujarTicketStreaming(c, opts);
   else {
-    // Genéricos conservan los 5 colores originales por fecha/estado:
+    // Genéricos conservan los colores originales por fecha/estado:
     // Recordatorio: verde si falta, amarillo si vence en <=3 días, rojo si venció.
-    // Registrar pago: azul normal, morado cuando es el último pago (crédito liquidado, saldo 0).
-    const kind = d.estado==='pagado' ? (saldo(c)<=0 ? 'morado' : 'azul') : (ticketKind(c)==='morado' ? 'verde' : ticketKind(c));
+    // Registrar pago: azul normal, naranja quemado si fue abono parcial,
+    // morado cuando es el último pago (crédito liquidado, saldo 0).
+    const kind = d.estado==='pagado' ? (saldo(c)<=0 ? 'morado' : (abonoParcialDe(c, d.cuotaNumero) ? 'naranja' : 'azul')) : (ticketKind(c)==='morado' ? 'verde' : ticketKind(c));
     canvas = dibujarTicketCliente(c, Object.assign({}, opts, {kind}));
   }
   return {canvas, texto:textoTicketPorServicio(c, d), datos:d};
@@ -1921,14 +1976,16 @@ function generarTicketSeleccionado(modo){
   // no el total. Al registrar el pago solo se marca esa cuota; las restantes
   // quedan pendientes y el cliente sigue en Próximos a vencer si queda saldo.
   const q = proximaCuotaPendiente(c);
-  const montoSiguiente = q ? q.monto : (saldo(c)>0 ? saldo(c) : (Number(c.amount)||0));
+  /* Solo lo que falta de la cuota: si ya hubo un abono parcial, registrar
+     el pago cobra el resto, no la mensualidad completa otra vez. */
+  const montoSiguiente = q ? faltaCuota(q) : (saldo(c)>0 ? saldo(c) : (Number(c.amount)||0));
   const estado = (modo==='pago') ? 'pagado' : (modo==='recordatorio') ? 'pendiente' : (saldo(c)<=0 ? 'pagado' : 'pendiente');
   if(modo==='pago'){
     const fechaPago = hoyISO();
     c.pagos = c.pagos || [];
     c.pagos.push({fecha:fechaPago, monto:montoSiguiente, recargo:0, cuota: q ? q.numero : null});
     c.paid = Math.round(((Number(c.paid)||0) + montoSiguiente) * 100) / 100;
-    if(q && c.cuotas){ const cq = c.cuotas.find(x=>x.numero===q.numero); if(cq){ cq.pagada = true; cq.fechaPago = fechaPago; } }
+    if(c.msi) getCuotas(c).forEach(x=>{ if(x.pagada && !x.fechaPago && q && x.numero>=q.numero) x.fechaPago = fechaPago; });
     persist(); renderAll();
     toast(saldo(c)<=0 ? '¡Crédito liquidado!' : 'Pago registrado: queda pendiente el resto');
   }
@@ -2220,13 +2277,19 @@ function textoWhatsAppCliente(c, kind, d){
   const negocio = settings.nombreNegocio || 'Servicios Digitales';
   /* El monto es el del ticket (d.monto): la siguiente cuota, la cuota pagada
      o el pago parcial. Sin d, se calcula igual que antes. */
-  const monto = (d && d.monto!=null) ? d.monto : (q ? q.monto : saldo(c));
+  const monto = (d && d.monto!=null) ? d.monto : (q ? faltaCuota(q) : saldo(c));
   let msg;
   if(kind==='morado') msg = `🎉 ¡Felicidades, ${c.name}! Tu crédito de ${c.service} quedó liquidado con tu último pago de ${fmtMoney(monto)}. ¡Gracias por tu confianza! — ${negocio}`;
-  else if(kind==='azul') msg = `✅ Hola ${c.name}, recibimos tu pago de ${c.service} por ${fmtMoney(monto)}. ¡Gracias! — ${negocio}`;
+  else if((kind==='azul' || kind==='naranja') && c.msi && q && (Number(q.abonado)||0) > 0 && faltaCuota(q) > 0)
+    /* Abono parcial: el pago no completó la cuota actual. */
+    msg = `✅ Hola ${c.name}, hiciste un abono de ${c.service} por ${fmtMoney(monto)}. Te falta ${fmtMoney(faltaCuota(q))} para completar el pago ${q.numero} de ${c.msi}. ¡Gracias! — ${negocio}`;
+  else if((kind==='azul' || kind==='naranja') && !c.msi && saldo(c) > 0)
+    msg = `✅ Hola ${c.name}, hiciste un abono de ${c.service} por ${fmtMoney(monto)}. Te falta ${fmtMoney(saldo(c))} para completar tu pago. ¡Gracias! — ${negocio}`;
+  else if(kind==='azul' || kind==='naranja') msg = `✅ Hola ${c.name}, recibimos tu pago de ${c.service} por ${fmtMoney(monto)}. ¡Gracias! — ${negocio}`;
   else {
     msg = `Hola ${c.name} 👋, te recordamos tu pago de ${c.service} por ${fmtMoney(monto)}, con fecha límite el ${fmtFecha(effectiveDue(c))}.`;
-    if(c.msi && q){ const restan = getCuotas(c).filter(x2=>!x2.pagada).length; msg += `\nTe faltan ${restan} pagos de ${fmtMoney(monto)}.`; }
+    if(c.msi && q && (Number(q.abonado)||0) > 0) msg += `\nYa abonaste ${fmtMoney(q.abonado)} de este pago; te faltan ${fmtMoney(faltaCuota(q))} para completarlo.`;
+    else if(c.msi && q){ const restan = getCuotas(c).filter(x2=>!x2.pagada).length; msg += `\nTe faltan ${restan} pagos de ${fmtMoney(monto)}.`; }
     if(kind==='rojo') msg += '\nTu pago ya está vencido, ayúdanos a regularizarlo por favor. 🙏';
     msg += `\n— ${negocio}`;
   }
@@ -2371,7 +2434,7 @@ function renderCobrar(){
   clients.filter(c=>saldo(c)>0).forEach(c=>{
     const q = proximaCuotaPendiente(c);
     (esStreaming(c.service) ? itemsStream : itemsCli).push({kind:'cliente', id:c.id, name:c.name, order:daysUntil(effectiveDue(c)), st:statusFor(c),
-      meta:`${c.service||''}${q?` · Pago ${q.numero}/${c.msi} de ${fmtMoney(q.monto)}`:''} · Saldo ${fmtMoney(saldo(c))} · Vence ${fmtFecha(effectiveDue(c))}`});
+      meta:`${c.service||''}${q?` · Pago ${q.numero}/${c.msi} de ${fmtMoney(q.monto)}${(Number(q.abonado)||0)>0?` (faltan ${fmtMoney(faltaCuota(q))})`:''}`:''} · Saldo ${fmtMoney(saldo(c))} · Vence ${fmtFecha(effectiveDue(c))}`});
   });
   recargas.filter(r=>r.status==='pendiente').forEach(r=>{
     const limite = fechaLimiteServicio(r.fecha), dd = daysUntil(limite), rec = recargoServicio(r.fecha, r.amount);
@@ -2458,7 +2521,7 @@ function pintarCola(){
 function enviarRecordatorioActual(){
   const c = colaRecord[colaIdx]; if(!c) return;
   const q = proximaCuotaPendiente(c);
-  const res = ticketParaCliente(c, {estado:'pendiente', monto: q ? q.monto : saldo(c), cuotaNumero: q ? q.numero : null});
+  const res = ticketParaCliente(c, {estado:'pendiente', monto: q ? faltaCuota(q) : saldo(c), cuotaNumero: q ? q.numero : null});
   compartirTicket(res.canvas, res.texto, c.phone);
   colaIdx++; setTimeout(pintarCola, 400);
 }
